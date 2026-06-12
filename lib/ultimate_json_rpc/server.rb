@@ -3,6 +3,12 @@
 require "timeout"
 
 module UltimateJsonRpc
+  InvalidRequest = Core::InvalidRequest
+  InvalidParams = Core::InvalidParams
+  MethodNotFound = Core::MethodNotFound
+  ApplicationError = Core::ApplicationError
+  ServerError = Core::ServerError
+
   GENERIC_ERROR_DATA = "Internal server error"
   GENERIC_PARAMS_DATA = "Invalid method parameters"
   private_constant :GENERIC_ERROR_DATA, :GENERIC_PARAMS_DATA
