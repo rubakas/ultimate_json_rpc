@@ -10,7 +10,7 @@ module UltimateJsonRpc
 
       # +context+ is an optional callable that turns the Rack env into the
       # request context, e.g. <tt>->(env) { { user: env["warden"].user } }</tt>.
-      # Without it the context is <tt>{ rack_env: env }</tt>.
+      # Without it nothing from the HTTP request reaches the context.
       def initialize(server, context: nil)
         raise ArgumentError, "context must respond to #call" unless context.nil? || context.respond_to?(:call)
 
@@ -40,7 +40,7 @@ module UltimateJsonRpc
 
       private
 
-      def build_context(env) = @context ? @context.call(env) : { rack_env: env }
+      def build_context(env) = @context&.call(env)
 
       def method_not_allowed
         [405, NOT_ALLOWED_HEADERS.dup, [NOT_ALLOWED_BODY]]

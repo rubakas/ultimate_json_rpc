@@ -125,25 +125,26 @@ class TestWebSocket < Minitest::Test
   def test_on_message_passes_context
     response = JSON.parse(context_ws.on_message(WHOAMI, context: { user: "alice" }))
 
-    assert_equal "alice", response["result"]
+    assert_equal({ "user" => "alice" }, response["result"])
   end
 
-  def test_call_seeds_context_with_the_handshake_env
+  def test_nothing_from_the_handshake_reaches_the_context_by_default
     sent = []
     socket = MockSocket.new(sent)
-    context_ws { |ctx| ctx[:rack_env]["HTTP_X_USER"] }.call({ "HTTP_X_USER" => "alice" }, socket)
+    context_ws.call({ "HTTP_X_USER" => "alice", "HTTP_AUTHORIZATION" => "Bearer secret" }, socket)
     socket.trigger(:message, MockEvent.new(WHOAMI))
 
-    assert_equal "alice", JSON.parse(sent[0])["result"]
+    assert_equal({}, JSON.parse(sent[0])["result"])
   end
 
-  def test_call_with_custom_context_builder
+  def test_context_builder_decides_what_reaches_the_context
     sent = []
     socket = MockSocket.new(sent)
-    context_ws(context: ->(env) { { user: env["HTTP_X_USER"].upcase } }).call({ "HTTP_X_USER" => "alice" }, socket)
+    ws = context_ws(context: ->(env) { { user: env["HTTP_X_USER"].upcase } })
+    ws.call({ "HTTP_X_USER" => "alice", "HTTP_AUTHORIZATION" => "Bearer secret" }, socket)
     socket.trigger(:message, MockEvent.new(WHOAMI))
 
-    assert_equal "ALICE", JSON.parse(sent[0])["result"]
+    assert_equal({ "user" => "ALICE" }, JSON.parse(sent[0])["result"])
   end
 
   def test_context_builder_must_be_callable
@@ -160,10 +161,10 @@ class TestWebSocket < Minitest::Test
     UltimateJsonRpc::Transport::WebSocket.new(server)
   end
 
-  def context_ws(context: nil, &reader)
-    reader ||= ->(ctx) { ctx[:user] }
+  # A handler whose one method returns the whole request context.
+  def context_ws(context: nil)
     server = UltimateJsonRpc::Server.new
-    server.expose_method("whoami") { reader.call(UltimateJsonRpc.current_request.context) }
+    server.expose_method("whoami") { UltimateJsonRpc.current_request.context }
     UltimateJsonRpc::Transport::WebSocket.new(server, context:)
   end
 end

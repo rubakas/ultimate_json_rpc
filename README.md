@@ -148,17 +148,19 @@ end
 
 `request.context` is a per-request Hash for everything that is not part of the JSON-RPC message: who is calling, over which connection, with which credentials.
 
-The transport seeds it. Pass `context:` to `handle` (or `handle_parsed`); every request, including each item of a batch, starts with its own copy:
+It starts empty. To fill it, pass `context:` to `handle` (or `handle_parsed`); every request, including each item of a batch, gets its own copy:
 
 ```ruby
 server.handle(json, context: { user: current_user, ip: request.ip })
 ```
 
-The Rack and WebSocket adapters do this for you (see [Transport examples](#transport-examples)). Middleware reads the context and can add to it:
+Nothing is added on your behalf. With the Rack and WebSocket adapters, the context is whatever your `context:` callable returns (see [Transport examples](#transport-examples)).
+
+Middleware reads the context and can add to it:
 
 ```ruby
 server.use do |request, next_call|
-  request.context[:user] = authenticate(request.context[:rack_env]["HTTP_AUTHORIZATION"])
+  request.context[:user] = authenticate(request.context[:token])
   next_call.call
 end
 ```
@@ -412,10 +414,10 @@ run UltimateJsonRpc::Transport::Rack.new(server)
 
 `UltimateJsonRpc::Transport::Rack` handles Content-Type, returns 200 for responses, 204 for notifications, and 405 for non-POST requests.
 
-Each request's context is `{ rack_env: env }` by default, so middleware and `authorize` blocks can read headers. Pass `context:` to build your own:
+Nothing from the HTTP request reaches `request.context` unless you say so. Pass `context:`, a callable that receives the Rack env and returns exactly what middleware, `authorize` blocks and your methods should see:
 
 ```ruby
-run UltimateJsonRpc::Transport::Rack.new(server, context: ->(env) { { user: env["warden"].user } })
+run UltimateJsonRpc::Transport::Rack.new(server, context: ->(env) { { token: env["HTTP_AUTHORIZATION"] } })
 ```
 
 #### MCP (Model Context Protocol)
@@ -448,7 +450,7 @@ ws = Faye::WebSocket.new(env)
 ws_handler.call(env, ws)
 ```
 
-The handshake's Rack env seeds the context of every message on that socket (`{ rack_env: env }`, or whatever a `context:` callable passed to `WebSocket.new` returns).
+As with Rack, nothing from the handshake reaches `request.context` unless you pass `WebSocket.new(server, context: ->(env) { ... })`; what it returns is used for every message on that socket.
 
 See `examples/websocket_server.ru` for a complete runnable example.
 

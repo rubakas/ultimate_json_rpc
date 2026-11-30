@@ -210,18 +210,18 @@ class TestRack < Minitest::Test
     assert_equal(-32_700, response["error"]["code"])
   end
 
-  def test_request_context_defaults_to_the_rack_env
-    env = rack_env("whoami").merge("HTTP_X_USER" => "alice")
+  def test_nothing_from_the_http_request_reaches_the_context_by_default
+    env = rack_env("whoami").merge("HTTP_X_USER" => "alice", "HTTP_AUTHORIZATION" => "Bearer secret")
     _, _, body = context_app.call(env)
 
-    assert_equal "alice", JSON.parse(body.first)["result"]
+    assert_equal({}, JSON.parse(body.first)["result"])
   end
 
-  def test_custom_context_builder
-    app = context_app(context: ->(env) { { user: env["HTTP_X_USER"].upcase } }) { |ctx| ctx[:user] }
-    _, _, body = app.call(rack_env("whoami").merge("HTTP_X_USER" => "alice"))
+  def test_context_builder_decides_what_reaches_the_context
+    app = context_app(context: ->(env) { { user: env["HTTP_X_USER"].upcase } })
+    _, _, body = app.call(rack_env("whoami").merge("HTTP_X_USER" => "alice", "HTTP_AUTHORIZATION" => "Bearer secret"))
 
-    assert_equal "ALICE", JSON.parse(body.first)["result"]
+    assert_equal({ "user" => "ALICE" }, JSON.parse(body.first)["result"])
   end
 
   def test_context_builder_must_be_callable
@@ -230,8 +230,8 @@ class TestRack < Minitest::Test
 
   def test_authorize_can_use_request_headers
     server = UltimateJsonRpc::Server.new.expose(Calculator)
-    server.authorize { |request| request.context[:rack_env]["HTTP_AUTHORIZATION"] == "Bearer secret" }
-    app = UltimateJsonRpc::Transport::Rack.new(server)
+    server.authorize { |request| request.context[:token] == "Bearer secret" }
+    app = UltimateJsonRpc::Transport::Rack.new(server, context: ->(env) { { token: env["HTTP_AUTHORIZATION"] } })
 
     _, _, denied = app.call(rack_env("add", [1, 2]))
     _, _, allowed = app.call(rack_env("add", [1, 2]).merge("HTTP_AUTHORIZATION" => "Bearer secret"))
@@ -252,10 +252,10 @@ class TestRack < Minitest::Test
     { "REQUEST_METHOD" => "POST", "rack.input" => StringIO.new(JSON.generate(data)) }
   end
 
-  def context_app(context: nil, &reader)
-    reader ||= ->(ctx) { ctx[:rack_env]["HTTP_X_USER"] }
+  # An app whose one method returns the whole request context.
+  def context_app(context: nil)
     server = UltimateJsonRpc::Server.new
-    server.expose_method("whoami") { reader.call(UltimateJsonRpc.current_request.context) }
+    server.expose_method("whoami") { UltimateJsonRpc.current_request.context }
     UltimateJsonRpc::Transport::Rack.new(server, context:)
   end
 end

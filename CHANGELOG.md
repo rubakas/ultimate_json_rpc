@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **Breaking:** `Transport::Rack` and `Transport::WebSocket` no longer put the Rack env into `request.context` by default. In 1.1.0 every request got `{ rack_env: env }` without being asked. The context is now empty unless you pass `context:`, a callable that receives the env and returns exactly what should be visible. To get the 1.1.0 behaviour back, pass `context: ->(env) { { rack_env: env } }`.
 - The dangerous-method blocklist now applies only to methods Ruby itself implements. A method your code defines under one of those names (`Files.open`, `Jobs.spawn`, `Mailer#send`) is exposed like any other, `expose_method` accepts any name, and a blocklisted word can be used as a namespace (`system.status`). Previously all of these raised "method name '...' is dangerous". Ruby's own `eval`, `send`, `system`, `instance_variable_get` and the rest are still refused, including when named in `only:`.
 - `expose(target, only: [...])` now looks each name up on the target instead of filtering the list of methods `expose` would find by itself, so it reaches inherited and mixed-in methods and overrides of `Object` methods such as `to_s`.
 - **Breaking:** `only:` raises `ArgumentError` for a name the target has no public method for. Previously the name was ignored, with a warning only when nothing at all was exposed.

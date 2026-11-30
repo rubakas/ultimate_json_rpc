@@ -6,8 +6,8 @@ module UltimateJsonRpc
       attr_reader :server
 
       # +context+ is an optional callable that turns the Rack env of the
-      # WebSocket handshake into the request context. Without it the context
-      # is <tt>{ rack_env: env }</tt>.
+      # WebSocket handshake into the request context. Without it nothing from
+      # the handshake reaches the context.
       def initialize(server, context: nil)
         raise ArgumentError, "context must respond to #call" unless context.nil? || context.respond_to?(:call)
 
@@ -20,7 +20,7 @@ module UltimateJsonRpc
       end
 
       def call(env, socket)
-        context = @context ? @context.call(env) : { rack_env: env }
+        context = @context&.call(env)
         socket.on(:message) do |event|
           response = on_message(event.respond_to?(:data) ? event.data : event, context:)
           socket.send(response) if response
