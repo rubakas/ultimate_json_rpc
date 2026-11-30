@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- MCP adapter: `initialize`, `notifications/initialized`, `tools/list` and `tools/call` now accept the params real clients send (`protocolVersion`, `capabilities`, `clientInfo`, `cursor`, `_meta`). Previously any `initialize` request carrying params was rejected with `-32602 Invalid params`, so the handshake failed with every real MCP client.
+
 ## [1.0.0] - 2026-03-20
 
 ### Added

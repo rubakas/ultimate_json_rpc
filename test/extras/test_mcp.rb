@@ -340,3 +340,59 @@ class TestMCPNotifications < Minitest::Test
     assert_nil mcp_notify(mcp, "notifications/initialized")
   end
 end
+
+# Real clients send params with every lifecycle message; the handlers must accept them.
+class TestMCPClientParams < Minitest::Test
+  include MCPTestHelper
+
+  CLIENT_INIT = {
+    "protocolVersion" => "2024-11-05",
+    "capabilities" => { "roots" => { "listChanged" => true } },
+    "clientInfo" => { "name" => "test-client", "version" => "1.0" }
+  }.freeze
+  META = { "_meta" => { "progressToken" => "abc" } }.freeze
+
+  def test_initialize_accepts_client_params
+    result = mcp_call(build_mcp, "initialize", CLIENT_INIT)
+
+    assert_equal "2024-11-05", result["protocolVersion"]
+  end
+
+  def test_tools_list_accepts_cursor_and_meta
+    result = mcp_call(build_mcp, "tools/list", META.merge("cursor" => "page-2"))
+
+    assert_includes result["tools"].map { |t| t["name"] }, "add"
+  end
+
+  def test_tools_call_accepts_meta
+    params = META.merge("name" => "add", "arguments" => { "left" => 2, "right" => 3 })
+    result = mcp_call(build_mcp, "tools/call", params)
+
+    assert_equal [{ "type" => "text", "text" => "5" }], result["content"]
+  end
+
+  def test_full_handshake_over_stdio
+    messages = [
+      { "jsonrpc" => "2.0", "id" => 1, "method" => "initialize", "params" => CLIENT_INIT },
+      { "jsonrpc" => "2.0", "method" => "notifications/initialized", "params" => META },
+      { "jsonrpc" => "2.0", "id" => 2, "method" => "tools/list", "params" => {} },
+      { "jsonrpc" => "2.0", "id" => 3, "method" => "tools/call",
+        "params" => { "name" => "add", "arguments" => { "left" => 2, "right" => 3 } } }
+    ]
+    output = StringIO.new
+    build_mcp(input: StringIO.new(messages.map { |m| JSON.generate(m) }.join("\n")), output:).run
+    responses = output.string.lines.map { |line| JSON.parse(line) }
+
+    assert_equal([1, 2, 3], responses.map { |r| r["id"] })
+    assert(responses.none? { |r| r.key?("error") }, "handshake returned an error: #{responses.inspect}")
+    assert_equal "5", responses.last.dig("result", "content", 0, "text")
+  end
+
+  private
+
+  def build_mcp(**)
+    server = UltimateJsonRpc::Server.new
+    server.expose(Calculator)
+    UltimateJsonRpc::Extras::MCP.new(server, **)
+  end
+end

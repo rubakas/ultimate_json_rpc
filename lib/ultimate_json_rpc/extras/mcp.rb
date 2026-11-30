@@ -37,10 +37,13 @@ module UltimateJsonRpc
 
       def build_mcp_server
         mcp = Server.new(name: @app_server.name, version: @app_server.version, json: @json)
-        mcp.expose_method("initialize") { mcp_initialize }
-        mcp.expose_method("notifications/initialized") { nil }
-        mcp.expose_method("tools/list") { mcp_tools_list }
-        mcp.expose_method("tools/call") { |name:, arguments: {}| mcp_tools_call(name, arguments) }
+        # Every handler takes ** because clients send params these handlers do not
+        # use (protocolVersion, capabilities, clientInfo, cursor, _meta, ...), and
+        # an undeclared keyword is rejected as Invalid params.
+        mcp.expose_method("initialize") { |**| mcp_initialize }
+        mcp.expose_method("notifications/initialized") { |**| nil }
+        mcp.expose_method("tools/list") { |**| mcp_tools_list }
+        mcp.expose_method("tools/call") { |name:, arguments: {}, **| mcp_tools_call(name, arguments) }
         mcp
       end
 
