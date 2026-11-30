@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-11-30
+
 ### Added
 - `Server#handle` and `Server#handle_parsed` accept `context:`, a Hash that seeds `request.context` for every request in the call (each batch item gets its own copy). This is how a transport tells middleware, `authorize` blocks and rate limiters who the caller is.
 - `UltimateJsonRpc.current_request` returns the request being dispatched on the current fiber, so exposed methods can read `request.context`. Previously the context was only visible to middleware, despite the README saying handlers could use it.
