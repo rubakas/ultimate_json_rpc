@@ -1,6 +1,8 @@
 module UltimateJsonRpc
   VERSION: String
 
+  def self.current_request: () -> Core::Request?
+
   module Core
     class Error < StandardError
     end
@@ -56,7 +58,7 @@ module UltimateJsonRpc
       attr_reader id: String | Numeric | nil
       attr_reader context: Hash[Symbol, untyped]
 
-      def initialize: (Hash[String, untyped]) -> void
+      def initialize: (Hash[String, untyped], ?context: Hash[Symbol, untyped]?) -> void
       def notification?: () -> bool
     end
 
@@ -110,9 +112,9 @@ module UltimateJsonRpc
     def expose_errors?: () -> bool
     def concurrent_batches?: () -> bool
     def method?: (String) -> bool
-    def handle: (String) -> String?
+    def handle: (String, ?context: Hash[Symbol, untyped]?) -> String?
     alias call handle
-    def handle_parsed: (untyped) -> String?
+    def handle_parsed: (untyped, ?context: Hash[Symbol, untyped]?) -> String?
     def methods_list: () -> Array[String]
     def methods_info: () -> Array[Hash[String, untyped]]
     def size: () -> Integer
@@ -129,7 +131,7 @@ module UltimateJsonRpc
     end
 
     class Rack
-      def initialize: (Server) -> void
+      def initialize: (Server, ?context: (^(Hash[String, untyped]) -> Hash[Symbol, untyped])?) -> void
       def call: (Hash[String, untyped]) -> [Integer, Hash[String, String], Array[String]]
       def freeze: () -> self
     end
@@ -148,8 +150,8 @@ module UltimateJsonRpc
     class WebSocket
       attr_reader server: Server
 
-      def initialize: (Server) -> void
-      def on_message: (untyped) -> String?
+      def initialize: (Server, ?context: (^(Hash[String, untyped]) -> Hash[Symbol, untyped])?) -> void
+      def on_message: (untyped, ?context: Hash[Symbol, untyped]?) -> String?
       def call: (untyped, untyped) -> void
       def freeze: () -> self
     end
@@ -197,8 +199,8 @@ module UltimateJsonRpc
     end
 
     module TestHelpers
-      def rpc_call: (Server, String, ?params: untyped, ?id: String | Integer) -> Hash[String, untyped]
-      def rpc_notify: (Server, String, ?params: untyped) -> String?
+      def rpc_call: (Server, String, ?params: untyped, ?id: String | Integer, ?context: Hash[Symbol, untyped]?) -> Hash[String, untyped]
+      def rpc_notify: (Server, String, ?params: untyped, ?context: Hash[Symbol, untyped]?) -> String?
       def rpc_batch: (Server, *Hash[String, untyped]) -> Array[Hash[String, untyped]]?
       def assert_rpc_success: (Hash[String, untyped], ?expected: untyped, ?msg: String?) -> void
       def assert_rpc_error: (Hash[String, untyped], ?code: Integer?, ?message: String?, ?msg: String?) -> void

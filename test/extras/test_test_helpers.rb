@@ -135,4 +135,22 @@ class TestTestHelpers < Minitest::Test
     server.expose(Greeter.new("Hi"))
     assert_rpc_notification(server, "hello")
   end
+
+  # context
+
+  def test_rpc_call_passes_context
+    server = UltimateJsonRpc::Server.new
+    server.expose_method("whoami") { UltimateJsonRpc.current_request.context[:user] }
+
+    assert_rpc_success(rpc_call(server, "whoami", context: { user: "alice" }), expected: "alice")
+  end
+
+  def test_rpc_notify_passes_context
+    seen = nil
+    server = UltimateJsonRpc::Server.new
+    server.expose_method("note") { seen = UltimateJsonRpc.current_request.context[:user] }
+
+    assert_nil rpc_notify(server, "note", context: { user: "alice" })
+    assert_equal "alice", seen
+  end
 end

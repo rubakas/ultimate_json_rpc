@@ -16,36 +16,36 @@ module UltimateJsonRpc
   module BatchProcessor
     private
 
-    def handle_batch(requests)
+    def handle_batch(requests, context)
       return @json.generate(Core::Response.error(Core::INVALID_REQUEST, nil)) if requests.empty?
       if batch_too_large?(requests)
         return @json.generate(Core::Response.error(Core::INVALID_REQUEST, nil, data: "Batch too large"))
       end
 
-      json_parts = process_batch_items(requests)
+      json_parts = process_batch_items(requests, context)
       json_parts.empty? ? nil : "[#{json_parts.join(",")}]"
     end
 
-    def process_batch_items(requests)
+    def process_batch_items(requests, context)
       if @concurrent_batches
-        pool_dispatch(requests).compact
+        pool_dispatch(requests) { |req| safe_serialize(req, context) }.compact
       else
-        requests.filter_map { |req| serialize_single(req) }
+        requests.filter_map { |req| serialize_single(req, context) }
       end
     end
 
-    def pool_dispatch(requests)
+    def pool_dispatch(requests, &)
       queue = Queue.new
       requests.each_with_index { |req, i| queue << [req, i] }
       results = Array.new(requests.size)
-      spawn_workers(queue:, results:, pool_size: [requests.size, @max_concurrency].min)
+      spawn_workers(queue:, results:, pool_size: [requests.size, @max_concurrency].min, &)
       results
     end
 
-    def spawn_workers(queue:, results:, pool_size:)
+    def spawn_workers(queue:, results:, pool_size:, &work)
       mutex = Mutex.new
       pool_size.times.map do
-        Thread.new { drain_queue(queue, results, mutex) }
+        Thread.new { drain_queue(queue, results, mutex, &work) }
       end.each(&:join)
     end
 
@@ -56,13 +56,13 @@ module UltimateJsonRpc
         rescue ThreadError
           break
         end
-        result = safe_serialize(req)
+        result = yield req
         mutex.synchronize { results[i] = result }
       end
     end
 
-    def safe_serialize(data)
-      serialize_single(data)
+    def safe_serialize(data, context)
+      serialize_single(data, context)
     rescue Exception # rubocop:disable Lint/RescueException -- worker threads must never die silently
       id = data.is_a?(Hash) ? extract_id(data) : nil
       begin
@@ -199,20 +199,25 @@ module UltimateJsonRpc
       self
     end
 
-    def handle(json_string)
+    # +context+ is a Hash of what the transport knows about the caller (Rack
+    # env, authenticated user, ...). Each request starts with a copy of it as
+    # its +request.context+.
+    def handle(json_string, context: nil)
       data = @json.parse(json_string)
     rescue StandardError
       @json.generate(Core::Response.error(Core::PARSE_ERROR, nil))
     else
-      handle_parsed(data)
+      handle_parsed(data, context:)
     end
 
     alias call handle
 
-    def handle_parsed(data)
+    def handle_parsed(data, context: nil)
+      raise ArgumentError, "context must be a Hash" unless context.nil? || context.is_a?(Hash)
+
       case data
-      when Array then handle_batch(data)
-      when Hash then serialize_single(data)
+      when Array then handle_batch(data, context)
+      when Hash then serialize_single(data, context)
       else @json.generate(Core::Response.error(Core::INVALID_REQUEST, nil))
       end
     end
@@ -241,8 +246,8 @@ module UltimateJsonRpc
 
     private
 
-    def serialize_single(data)
-      request = parse_request(data)
+    def serialize_single(data, context = nil)
+      request = parse_request(data, context)
       return request unless request.is_a?(Core::Request)
 
       response = execute_request(request)
@@ -261,8 +266,8 @@ module UltimateJsonRpc
       end
     end
 
-    def parse_request(data)
-      Core::Request.new(data)
+    def parse_request(data, context)
+      Core::Request.new(data, context:)
     rescue Core::InvalidRequest
       @json.generate(Core::Response.error(Core::INVALID_REQUEST, extract_id(data)))
     end
@@ -281,7 +286,7 @@ module UltimateJsonRpc
 
     def timed_dispatch(request)
       start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      result = with_timeout { build_chain(request).call }
+      result = with_current_request(request) { with_timeout { build_chain(request).call } }
       duration = elapsed(start)
       emit(:response, request, result, duration)
       [result, nil, duration]
@@ -333,6 +338,16 @@ module UltimateJsonRpc
       patterns = Array(only || except).map(&:to_s)
       check = only ? :any? : :none?
       ->(name) { patterns.public_send(check) { |p| p.include?("*") ? File.fnmatch(p, name) : p == name } }
+    end
+
+    # Restores the previous value so a server called from inside another
+    # server's method (as the MCP adapter does) does not clobber it.
+    def with_current_request(request)
+      previous = Fiber[CURRENT_REQUEST_KEY]
+      Fiber[CURRENT_REQUEST_KEY] = request
+      yield
+    ensure
+      Fiber[CURRENT_REQUEST_KEY] = previous
     end
 
     def with_timeout(&)

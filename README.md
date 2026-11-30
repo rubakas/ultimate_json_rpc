@@ -119,14 +119,34 @@ server.use(except: ["ping", "health"]) do |request, next_call|
 end
 ```
 
-Middleware can pass data to handlers via `request.context`:
+### Request context
+
+`request.context` is a per-request Hash for everything that is not part of the JSON-RPC message: who is calling, over which connection, with which credentials.
+
+The transport seeds it. Pass `context:` to `handle` (or `handle_parsed`); every request, including each item of a batch, starts with its own copy:
+
+```ruby
+server.handle(json, context: { user: current_user, ip: request.ip })
+```
+
+The Rack and WebSocket adapters do this for you (see [Transport examples](#transport-examples)). Middleware reads the context and can add to it:
 
 ```ruby
 server.use do |request, next_call|
-  request.context[:user] = authenticate(request)
+  request.context[:user] = authenticate(request.context[:rack_env]["HTTP_AUTHORIZATION"])
   next_call.call
 end
 ```
+
+Exposed methods reach it through `UltimateJsonRpc.current_request`, which is set while the middleware chain and the method run and is `nil` otherwise:
+
+```ruby
+module Account
+  def self.whoami = UltimateJsonRpc.current_request.context[:user].name
+end
+```
+
+`current_request` is fiber-local and is inherited by fibers and threads started from inside the method, so it is safe with concurrent batches and threaded servers.
 
 ### Instrumentation hooks
 
@@ -315,6 +335,7 @@ server.handle(request)  # still works
 - **Positional and keyword params** — arrays map to positional args, objects map to keyword args
 - **Service discovery** — built-in `rpc.discover` returns OpenRPC 1.3.2-compatible schema
 - **Middleware** — `server.use { |request, next_call| ... }` for cross-cutting concerns
+- **Request context** — transports seed `request.context`; methods read it via `UltimateJsonRpc.current_request`
 - **Scoped middleware** — `only:` / `except:` with glob patterns to target specific methods or namespaces
 - **Instrumentation hooks** — `on(:request)`, `on(:response)`, `on(:error)` for read-only observability
 - **Parameter validation** — `params_schema:` with JSON Schema types and enum constraints
@@ -358,6 +379,12 @@ run UltimateJsonRpc::Transport::Rack.new(server)
 
 `UltimateJsonRpc::Transport::Rack` handles Content-Type, returns 200 for responses, 204 for notifications, and 405 for non-POST requests.
 
+Each request's context is `{ rack_env: env }` by default, so middleware and `authorize` blocks can read headers. Pass `context:` to build your own:
+
+```ruby
+run UltimateJsonRpc::Transport::Rack.new(server, context: ->(env) { { user: env["warden"].user } })
+```
+
 #### MCP (Model Context Protocol)
 
 Expose methods as AI tools via MCP:
@@ -386,6 +413,8 @@ ws_handler = UltimateJsonRpc::Transport::WebSocket.new(server)
 ws = Faye::WebSocket.new(env)
 ws_handler.call(env, ws)
 ```
+
+The handshake's Rack env seeds the context of every message on that socket (`{ rack_env: env }`, or whatever a `context:` callable passed to `WebSocket.new` returns).
 
 See `examples/websocket_server.ru` for a complete runnable example.
 

@@ -3,18 +3,18 @@
 module UltimateJsonRpc
   module Extras
     module TestHelpers
-      def rpc_call(server, method, params: nil, id: 1)
+      def rpc_call(server, method, params: nil, id: 1, context: nil)
         json = rpc_json_adapter(server)
         request = { "jsonrpc" => "2.0", "method" => method, "id" => id }
         request["params"] = params if params
-        json.parse(server.handle(json.generate(request)))
+        json.parse(server.handle(json.generate(request), context:))
       end
 
-      def rpc_notify(server, method, params: nil)
+      def rpc_notify(server, method, params: nil, context: nil)
         json = rpc_json_adapter(server)
         request = { "jsonrpc" => "2.0", "method" => method }
         request["params"] = params if params
-        server.handle(json.generate(request))
+        server.handle(json.generate(request), context:)
       end
 
       def rpc_batch(server, *requests)

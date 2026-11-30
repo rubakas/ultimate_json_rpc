@@ -6,6 +6,7 @@ require "json"
 
 class TestWebSocket < Minitest::Test
   MockEvent = Struct.new(:data)
+  WHOAMI = '{"jsonrpc":"2.0","method":"whoami","id":1}'
 
   class MockSocket
     def initialize(sent)
@@ -121,11 +122,48 @@ class TestWebSocket < Minitest::Test
     assert_equal 5, response["result"]
   end
 
+  def test_on_message_passes_context
+    response = JSON.parse(context_ws.on_message(WHOAMI, context: { user: "alice" }))
+
+    assert_equal "alice", response["result"]
+  end
+
+  def test_call_seeds_context_with_the_handshake_env
+    sent = []
+    socket = MockSocket.new(sent)
+    context_ws { |ctx| ctx[:rack_env]["HTTP_X_USER"] }.call({ "HTTP_X_USER" => "alice" }, socket)
+    socket.trigger(:message, MockEvent.new(WHOAMI))
+
+    assert_equal "alice", JSON.parse(sent[0])["result"]
+  end
+
+  def test_call_with_custom_context_builder
+    sent = []
+    socket = MockSocket.new(sent)
+    context_ws(context: ->(env) { { user: env["HTTP_X_USER"].upcase } }).call({ "HTTP_X_USER" => "alice" }, socket)
+    socket.trigger(:message, MockEvent.new(WHOAMI))
+
+    assert_equal "ALICE", JSON.parse(sent[0])["result"]
+  end
+
+  def test_context_builder_must_be_callable
+    assert_raises(ArgumentError) do
+      UltimateJsonRpc::Transport::WebSocket.new(UltimateJsonRpc::Server.new, context: {})
+    end
+  end
+
   private
 
   def build_ws
     server = UltimateJsonRpc::Server.new
     server.expose(Calculator)
     UltimateJsonRpc::Transport::WebSocket.new(server)
+  end
+
+  def context_ws(context: nil, &reader)
+    reader ||= ->(ctx) { ctx[:user] }
+    server = UltimateJsonRpc::Server.new
+    server.expose_method("whoami") { reader.call(UltimateJsonRpc.current_request.context) }
+    UltimateJsonRpc::Transport::WebSocket.new(server, context:)
   end
 end

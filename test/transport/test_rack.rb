@@ -210,6 +210,36 @@ class TestRack < Minitest::Test
     assert_equal(-32_700, response["error"]["code"])
   end
 
+  def test_request_context_defaults_to_the_rack_env
+    env = rack_env("whoami").merge("HTTP_X_USER" => "alice")
+    _, _, body = context_app.call(env)
+
+    assert_equal "alice", JSON.parse(body.first)["result"]
+  end
+
+  def test_custom_context_builder
+    app = context_app(context: ->(env) { { user: env["HTTP_X_USER"].upcase } }) { |ctx| ctx[:user] }
+    _, _, body = app.call(rack_env("whoami").merge("HTTP_X_USER" => "alice"))
+
+    assert_equal "ALICE", JSON.parse(body.first)["result"]
+  end
+
+  def test_context_builder_must_be_callable
+    assert_raises(ArgumentError) { UltimateJsonRpc::Transport::Rack.new(UltimateJsonRpc::Server.new, context: {}) }
+  end
+
+  def test_authorize_can_use_request_headers
+    server = UltimateJsonRpc::Server.new.expose(Calculator)
+    server.authorize { |request| request.context[:rack_env]["HTTP_AUTHORIZATION"] == "Bearer secret" }
+    app = UltimateJsonRpc::Transport::Rack.new(server)
+
+    _, _, denied = app.call(rack_env("add", [1, 2]))
+    _, _, allowed = app.call(rack_env("add", [1, 2]).merge("HTTP_AUTHORIZATION" => "Bearer secret"))
+
+    assert_equal 403, JSON.parse(denied.first)["error"]["code"]
+    assert_equal 3, JSON.parse(allowed.first)["result"]
+  end
+
   private
 
   def rack_env(method_name, params = nil, id: 1)
@@ -220,5 +250,12 @@ class TestRack < Minitest::Test
 
   def rack_env_raw(data)
     { "REQUEST_METHOD" => "POST", "rack.input" => StringIO.new(JSON.generate(data)) }
+  end
+
+  def context_app(context: nil, &reader)
+    reader ||= ->(ctx) { ctx[:rack_env]["HTTP_X_USER"] }
+    server = UltimateJsonRpc::Server.new
+    server.expose_method("whoami") { reader.call(UltimateJsonRpc.current_request.context) }
+    UltimateJsonRpc::Transport::Rack.new(server, context:)
   end
 end

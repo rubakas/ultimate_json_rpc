@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `Server#handle` and `Server#handle_parsed` accept `context:`, a Hash that seeds `request.context` for every request in the call (each batch item gets its own copy). This is how a transport tells middleware, `authorize` blocks and rate limiters who the caller is.
+- `UltimateJsonRpc.current_request` returns the request being dispatched on the current fiber, so exposed methods can read `request.context`. Previously the context was only visible to middleware, despite the README saying handlers could use it.
+- `Transport::Rack` seeds the context with `{ rack_env: env }` and accepts `context:` (a callable taking the env) to build a custom one. `Transport::WebSocket` does the same with the handshake env, and `on_message` accepts `context:`.
+- Test helpers `rpc_call` and `rpc_notify` accept `context:`.
+
 ### Changed
 - Params are now checked against the method's signature before the call, instead of rescuing `ArgumentError` and matching its message. A wrong argument count, missing keyword or unknown keyword still returns `-32602 Invalid params`, and the method no longer runs at all in those cases.
 - A method declared with a catch-all signature (`*args`, `**opts`, e.g. a `Forwardable` delegator) accepts any params, so an arity error raised further down is now `-32603 Internal error` rather than `-32602`.

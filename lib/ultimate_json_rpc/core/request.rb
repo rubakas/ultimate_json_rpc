@@ -7,12 +7,15 @@ module UltimateJsonRpc
 
       attr_reader :method_name, :params, :id, :context
 
-      def initialize(data)
+      # +context+ seeds the request context, typically with what the transport
+      # knows about the caller. It is copied, so each request in a batch gets
+      # its own Hash to write to.
+      def initialize(data, context: nil)
         validate!(data)
         @method_name = data["method"].dup.freeze
         @params = deep_freeze(deep_dup(data["params"]))
         @id = data["id"].is_a?(String) ? data["id"].dup.freeze : data["id"]
-        @context = {}
+        @context = context ? context.dup : {}
       end
 
       def notification?

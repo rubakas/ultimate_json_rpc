@@ -33,10 +33,10 @@ bin/console            # Interactive console with gem loaded
 
 ### Library
 
-- `lib/ultimate_json_rpc.rb` — main entry point, defines UltimateJsonRpc::Core::Error base class, requires all core components
+- `lib/ultimate_json_rpc.rb` — main entry point, defines UltimateJsonRpc::Core::Error base class and UltimateJsonRpc.current_request (fiber-local request accessor for exposed methods), requires all core components
 - `lib/ultimate_json_rpc/version.rb` — version constant
 - `lib/ultimate_json_rpc/core/errors.rb` — error codes, ERROR_MESSAGES, all error classes (UltimateJsonRpc::Core::InvalidRequest, InvalidParams, MethodNotFound, ApplicationError, ServerError)
-- `lib/ultimate_json_rpc/core/request.rb` — JSON-RPC request parsing, validation, deep-frozen immutable attributes, mutable context (UltimateJsonRpc::Core::Request)
+- `lib/ultimate_json_rpc/core/request.rb` — JSON-RPC request parsing, validation, deep-frozen immutable attributes, mutable context seeded by the transport via `handle(json, context:)` (UltimateJsonRpc::Core::Request)
 - `lib/ultimate_json_rpc/core/response.rb` — JSON-RPC response building (UltimateJsonRpc::Core::Response)
 - `lib/ultimate_json_rpc/core/handler.rb` — method registry, dispatch, introspection, callable support, dangerous method denylist, signature check before dispatch, param schema validation, freeze (UltimateJsonRpc::Core::Handler)
 - `lib/ultimate_json_rpc/server.rb` — public API: expose, handle/call, middleware, rpc.discover, service metadata, max_batch_size, expose_errors, timeout, concurrent_batches, instrumentation hooks, freeze
@@ -65,6 +65,7 @@ bin/console            # Interactive console with gem loaded
 - `test/core/test_errors.rb` — server errors, application errors, server errors, request/param validation, expose_errors option
 - `test/test_server.rb` — core dispatch, notifications, handle_parsed, callable, edge cases, freeze
 - `test/test_error_catalog.rb` — error catalog: register_error, discover output, freeze, validation
+- `test/test_context.rb` — request context: seeding via handle/handle_parsed, per-request copies, UltimateJsonRpc.current_request, nesting, concurrency
 - `test/test_authorize.rb` — method-level authorization: patterns, globs, context, custom codes, denial
 - `test/test_batch.rb` — batch requests, batch size limits
 - `test/test_concurrent_batch.rb` — concurrent batch execution: threading, order, timeout, middleware, hooks
