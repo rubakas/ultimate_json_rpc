@@ -29,6 +29,15 @@ bin/console            # Interactive console with gem loaded
 - `Style/Documentation` disabled (no doc comments required)
 - Methods with 3 or more arguments must use keyword arguments (positional allowed for the primary subject if natural)
 
+## Design rule: nothing implicit
+
+The gem does exactly what the developer's call says and adds nothing on its own. Do not reintroduce any of these (all were removed in 2.0 on the maintainer's decision):
+
+- No list of forbidden or "dangerous" method names, and no filtering or skipping by method name anywhere in `expose`.
+- `expose(target)` registers the public methods defined directly on the target; `only:` registers exactly the named methods. No other rules.
+- Adapters put nothing into `request.context` unless the developer passes `context:`. No Rack env, headers, peer address or client info by default.
+- A new default that publishes, collects or passes along something the developer did not ask for needs the maintainer's explicit approval first.
+
 ## Structure
 
 ### Library

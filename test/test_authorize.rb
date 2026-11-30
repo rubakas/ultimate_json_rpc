@@ -126,6 +126,16 @@ class TestAuthorize < Minitest::Test
     assert_equal 403, call(server, "divide", [6, 2])["error"]["code"]
   end
 
+  # The README gives this as the way to switch discovery off.
+  def test_authorize_can_switch_off_discovery
+    server = UltimateJsonRpc::Server.new
+    server.expose(Calculator)
+    server.authorize("rpc.discover") { false }
+
+    assert_equal 403, call(server, "rpc.discover", [])["error"]["code"]
+    assert_equal 3, call(server, "add", [1, 2])["result"]
+  end
+
   private
 
   def build_server

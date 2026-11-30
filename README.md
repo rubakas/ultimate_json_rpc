@@ -9,6 +9,10 @@
 
 Network-agnostic JSON-RPC 2.0 server that exposes Ruby modules, classes, and instances as callable RPC endpoints. UltimateJsonRpc handles JSON-RPC message parsing, method dispatch, and response serialization — transport (HTTP, WebSocket, stdio, TCP, etc.) is the caller's responsibility.
 
+> [!WARNING]
+> **Every method you register can be called by anyone who can reach the server, with any arguments.**
+> UltimateJsonRpc registers exactly what you tell it to and nothing else. It has no list of forbidden methods, skips nothing because of its name, adds no authentication, and puts nothing into the request context on its own. `server.expose(obj)` publishes every public method defined on `obj`. Read [Which methods get exposed](#which-methods-get-exposed) before you expose anything.
+
 ## Installation
 
 Add to your Gemfile:
@@ -49,29 +53,41 @@ server.expose_method("greet") { |name:, greeting: "Hello"| "#{greeting}, #{name}
 
 ### Which methods get exposed
 
-Exactly what you register, and nothing is decided by a method's name.
+**Exactly the ones you register. UltimateJsonRpc never adds to that list, never removes from it, and never refuses a name.**
 
-`expose(target)` registers the public methods defined directly on the target:
+These are all the rules there are:
 
-- a module or class: its own singleton methods (`def self.add`), plus the instance methods of a module that does `extend self`
-- an instance: the public methods defined in its class, and those defined on the object itself
+| You write | What gets registered |
+|---|---|
+| `server.expose(target)` | Every public method defined directly on `target`. For a module or class: its own singleton methods (`def self.add`), plus its instance methods if it does `extend self`. For an instance: the public methods written in its class, and those defined on the object itself. |
+| `server.expose(target, only: [...])` | Exactly the named public methods, wherever they are defined, inherited ones included. A name `target` has no public method for raises `ArgumentError`. |
+| `server.expose(target, except: [...])` | What `server.expose(target)` would register, minus the named ones. |
+| `server.expose_method(name) { ... }` | That one block or callable, under that name. |
 
-That includes a `to_s` or `send` you wrote yourself. It does not include inherited or mixed-in methods.
+`expose(target)` leaves out inherited and mixed-in methods, and a bare `Object.new` contributes only the methods defined on that object. Nothing else is left out.
 
-`only:` registers exactly the public methods you name, wherever they are defined, and raises `ArgumentError` for a name the target does not have. `except:` removes names from what `expose(target)` would register.
+What follows from these rules is your responsibility, not the gem's:
+
+- **Anyone who can reach the server can call every registered method, with any JSON arguments, as often as they like.** There is no authentication, authorization or rate limiting unless you add it ([Authorization](#authorization), [Rate limiting](#rate-limiting)).
+- **There is no list of forbidden methods.** `server.expose(Kernel)` registers `system`, `eval` and `exec`. `only: [:instance_eval]` registers `instance_eval`. Versions before 2.0 refused these; 2.0 does what the call says.
+- **No method is skipped because of what it is called.** If your class defines a public `to_s`, `inspect` or `send`, `server.expose(obj)` registers it.
+- **`expose(target)` takes the method list as it is when it runs.** A public method someone adds to an exposed class later is published at the next boot, and nobody is asked. Use `only:` to make the list part of your code.
+- **`rpc.discover` always answers**, and describes every registered method to any client. To switch it off: `server.authorize("rpc.discover") { false }`.
+
+State the list, look at it, and lock it:
 
 ```ruby
-class Report
-  def title = "Q3"
-  def to_s = "Report: #{title}"
-  def draft_notes = "not for clients"
+module Admin
+  def self.status = "ok"
+  def self.wipe_everything = "gone"    # public, so server.expose(Admin) would publish it
 end
 
-server.expose(Report.new, except: [:draft_notes])                # title, to_s
-server.expose(Report.new, namespace: "brief", only: [:title])    # brief.title
+server.expose(Admin, only: [:status])  # the list is now part of your code
+server.methods_list                    # => ["status"]
+server.freeze                          # nothing more can be registered
 ```
 
-A client can only ever call a registered name, so there is no list of forbidden method names: `server.expose(obj, only: [:instance_eval])` does what it says. `server.methods_list` shows what is registered.
+A test such as `assert_equal %w[status], server.methods_list` keeps it that way.
 
 ### Chainable API
 
@@ -150,13 +166,13 @@ end
 
 `request.context` is a per-request Hash for everything that is not part of the JSON-RPC message: who is calling, over which connection, with which credentials.
 
-It starts empty. To fill it, pass `context:` to `handle` (or `handle_parsed`); every request, including each item of a batch, gets its own copy:
+**It is empty unless you fill it.** No adapter adds anything by itself: not the Rack env, not a header, not the caller's address. To fill it, pass `context:` to `handle` (or `handle_parsed`); every request, including each item of a batch, gets its own copy:
 
 ```ruby
 server.handle(json, context: { user: current_user, ip: request.ip })
 ```
 
-Nothing is added on your behalf. With the Rack and WebSocket adapters, the context is whatever your `context:` callable returns (see [Transport examples](#transport-examples)).
+With the Rack and WebSocket adapters, the context is whatever your `context:` callable returns, and empty if you gave none (see [Transport examples](#transport-examples)).
 
 Middleware reads the context and can add to it:
 
@@ -547,6 +563,18 @@ class MyTest < Minitest::Test
   end
 end
 ```
+
+## Upgrading from 1.x to 2.0
+
+2.0 removes everything the gem used to decide on your behalf. Before deploying it, print `server.methods_list` under 1.x and under 2.0 and compare the two.
+
+| 1.x | 2.0 | What to do |
+|---|---|---|
+| `expose` raised "method name '...' is dangerous" for 41 names (`open`, `load`, `send`, `system`, ...), also as namespaces and in `expose_method`. | No name is refused. | If you counted on that error to stop something being published, list the methods with `only:`. |
+| `expose(obj)` skipped a method your class defined when every object has one of that name (`to_s`, `inspect`, `send`, `hash`, `==`). | It is registered like any other public method. | Remove it with `except:`, or use `only:`. |
+| `only:` ignored a name the target did not have. | `only:` raises `ArgumentError` for it, and finds inherited methods. | Fix the name. |
+| (1.1 only) The Rack and WebSocket adapters put `{ rack_env: env }` into `request.context`. | The context is empty unless you pass `context:`. | `Transport::Rack.new(server, context: ->(env) { { token: env["HTTP_AUTHORIZATION"] } })` |
+| "Method not found" carried `data: "Internal server error"`. | It carries `data: "Method not found: <name>"`. | Nothing, unless a client matched on the old text. |
 
 ## Development
 

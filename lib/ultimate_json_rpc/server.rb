@@ -172,6 +172,9 @@ module UltimateJsonRpc
       @hooks = HOOK_EVENTS.to_h { |e| [e, []] }
     end
 
+    # Registers the public methods defined directly on +target+, or exactly
+    # the names given in +only:+. Nothing is filtered or refused: every
+    # registered method can be called by any client that reaches the server.
     def expose(target, namespace: nil, only: nil, except: nil, descriptions: nil, returns: nil, deprecated: nil,
                params_schema: nil)
       @handler.expose(target, namespace:, only:, except:, descriptions:, returns:, deprecated:, params_schema:)

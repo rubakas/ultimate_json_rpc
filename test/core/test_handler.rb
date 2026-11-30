@@ -425,6 +425,23 @@ class TestHandlerNoSpecialNames < Minitest::Test
     assert_equal "ABC", handler.call("upcase", nil)
   end
 
+  # The README says so in as many words; keep it true.
+  def test_exposing_kernel_registers_system_eval_and_exec
+    handler = UltimateJsonRpc::Core::Handler.new
+    handler.expose(Kernel)
+
+    assert handler.method?("system")
+    assert handler.method?("eval")
+    assert handler.method?("exec")
+  end
+
+  def test_only_registers_instance_eval_when_named
+    handler = UltimateJsonRpc::Core::Handler.new
+    handler.expose(Object.new, only: [:instance_eval])
+
+    assert_equal %w[instance_eval], handler.methods_list
+  end
+
   def test_rpc_prefix_stays_reserved
     handler = UltimateJsonRpc::Core::Handler.new
 

@@ -14,7 +14,11 @@
 
 **v0.2.0** — `InvalidParams` error class, callable objects in `expose_method`, `empty?`, descriptive error messages, immutable request params, `expose_errors` flag, dangerous method denylist, security hardening.
 
-**v0.3.0** — Method-level middleware (`only:/except:` on `use`), Rack adapter, stdio adapter, OpenRPC 1.3.2 schema, instrumentation hooks, request timeout, return type annotations, method deprecation markers, richer test helpers, parameter validation with JSON Schema types, concurrent batch execution, error catalog, custom JSON serializer.
+**v2.0.0** — Nothing implicit: the dangerous-method blocklist and the name-based skipping in `expose` are removed, `only:` is an exact lookup, and adapters add nothing to `request.context` unless told to. README and examples run as tests.
+
+**v1.1.0** — `handle(json, context:)`, `UltimateJsonRpc.current_request`, signature check before dispatch, MCP handshake fix.
+
+**v0.3.0 – v1.0.0** — Method-level middleware (`only:/except:` on `use`), Rack adapter, stdio adapter, OpenRPC 1.3.2 schema, instrumentation hooks, request timeout, return type annotations, method deprecation markers, richer test helpers, parameter validation with JSON Schema types, concurrent batch execution, error catalog, custom JSON serializer.
 
 ---
 
@@ -191,6 +195,7 @@ Instrumentation (P1) ──► Structured logging (P2)
 
 ## Out of Scope
 
+- **Deciding what is safe to expose** — the gem registers exactly what it is told. It keeps no list of forbidden method names, filters nothing by name, and adds nothing to the request context on its own. A client can only call a registered name; choosing those names is the developer's job.
 - **Built-in authentication** — UltimateJsonRpc provides hooks and middleware; auth strategy is the caller's domain.
 - **Transport-layer concerns** — TLS, connection pooling, reconnection belong to the transport layer.
 - **Client library** — UltimateJsonRpc is server-side only. A JSON-RPC client is a separate project.

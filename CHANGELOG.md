@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.0.0] - 2026-11-30
 
+**2.0 removes everything the gem used to decide on your behalf.** It registers exactly the methods you tell it to: no name is refused, no name is skipped, and nothing is put into the request context unless you put it there. Every registered method is callable by anyone who can reach the server. Compare `server.methods_list` before and after upgrading; the README has an upgrade table.
+
 ### Changed
 - **Breaking:** `Transport::Rack` and `Transport::WebSocket` no longer put the Rack env into `request.context` by default. In 1.1.0 every request got `{ rack_env: env }` without being asked. The context is now empty unless you pass `context:`, a callable that receives the env and returns exactly what should be visible. To get the 1.1.0 behaviour back, pass `context: ->(env) { { rack_env: env } }`.
 - **Breaking:** `only:` raises `ArgumentError` for a name the target has no public method for. Previously the name was ignored, with a warning only when nothing at all was exposed.
