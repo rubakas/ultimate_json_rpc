@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - `expose` found no methods on a module that uses `extend self`.
+- README: `assert_rpc_success response, 5` (the expected value is the `expected:` keyword), a `params_schema` example whose keys did not match the method's parameter names and so validated nothing, and a `rate_limit` method that does not exist.
+- `examples/mcp_server.rb` reported division by zero to the client as a bare "Internal error".
+
+### Internal
+- The README's Ruby blocks and every file in `examples/` are now executed by the test suite (`test/test_readme.rb`, `test/test_examples.rb`), so the documentation cannot drift from the code unnoticed.
 - A "Method not found" error carried `data: "Internal server error"` unless `expose_errors` was on. It now always carries `data: "Method not found: <name>"`, as the README already described.
 
 ## [1.1.0] - 2026-11-30

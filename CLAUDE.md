@@ -56,6 +56,9 @@ bin/console            # Interactive console with gem loaded
 ### Tests
 
 - `test/test_helper.rb` — test setup, loads support fixtures
+- `test/test_readme.rb` — runs every Ruby block in README.md (via `test/support/readme_runner.rb`, in a subprocess), and checks that the constants, require paths and version the docs mention exist. A block that cannot run is preceded by `<!-- readme-test: skip (reason) -->`
+- `test/test_examples.rb` — runs every file in `examples/`; fails if an example has no test
+- `test/support/subprocess_helper.rb`, `test/support/rackup_example.rb`, `test/support/fake_gems/` — helpers for the two tests above (run a script outside the test process, load a rackup file, stand-in for faye-websocket)
 - `test/support/fixtures.rb` — shared test fixtures (Calculator, Greeter)
 - `test/support/discover_helper.rb` — shared discover test helper
 - `test/core/test_ultimate_json_rpc.rb` — version, constants, error class hierarchy

@@ -23,8 +23,10 @@ module MathTools
   def self.add(a, b) = a + b
   def self.subtract(a, b) = a - b
   def self.multiply(a, b) = a * b
+  # An ApplicationError's message is passed on to the client as the tool's
+  # error text. Any other exception reaches it as a bare "Internal error".
   def self.divide(a, b)
-    raise ArgumentError, "Division by zero" if b.zero?
+    raise UltimateJsonRpc::ApplicationError.new(code: 1, message: "Division by zero") if b.zero?
 
     a.to_f / b
   end

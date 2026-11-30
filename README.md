@@ -13,6 +13,7 @@ Network-agnostic JSON-RPC 2.0 server that exposes Ruby modules, classes, and ins
 
 Add to your Gemfile:
 
+<!-- readme-test: skip (a Gemfile line, not code to run) -->
 ```ruby
 gem "ultimate_json_rpc"
 ```
@@ -56,8 +57,14 @@ server.expose_method("greet") { |name:, greeting: "Hello"| "#{greeting}, #{name}
 Inherited and mixed-in methods are left out, and so is anything that overrides a method every object has (`to_s`, `inspect`, `send`). To publish one of those, name it:
 
 ```ruby
-server.expose(report, only: [:title, :to_s])    # looked up on the object, wherever they are defined
-server.expose(report, except: [:internal_step]) # everything it defines, minus these
+class Report
+  def title = "Q3"
+  def to_s = "Report: #{title}"
+  def draft_notes = "not for clients"
+end
+
+server.expose(Report.new, only: [:title, :to_s])                      # title, to_s: looked up on the object
+server.expose(Report.new, namespace: "all", except: [:draft_notes])   # all.title: everything it defines, minus these
 ```
 
 `only:` raises `ArgumentError` for a name the target has no public method for.
@@ -83,7 +90,7 @@ responses = json_requests.map(&server)
 Declare return types for discovery metadata (purely informational, no runtime enforcement):
 
 ```ruby
-server.expose_method("add", returns: { "type" => "number" }) { |a, b| a + b }
+server.expose_method("sum", returns: { "type" => "number" }) { |a, b| a + b }
 server.expose(Calculator, returns: { add: { "type" => "number" } })
 ```
 
@@ -182,6 +189,7 @@ Hook errors are rescued and logged via `Kernel.warn`, never breaking dispatch.
 
 Swap the JSON encoder/decoder (defaults to stdlib `JSON`):
 
+<!-- readme-test: skip (needs the oj gem) -->
 ```ruby
 require "oj"
 Oj.mimic_JSON
@@ -214,13 +222,13 @@ server = UltimateJsonRpc::Server.new(timeout: 5)
 Declare parameter schemas to validate incoming params before dispatch:
 
 ```ruby
-server.expose_method("add", params_schema: {
+server.expose_method("sum", params_schema: {
   a: { "type" => "number" },
   b: { "type" => "number" }
 }) { |a, b| a + b }
 
 server.expose(Calculator, params_schema: {
-  add: { left: { "type" => "number" }, right: { "type" => "number" } }
+  add: { a: { "type" => "number" }, b: { "type" => "number" } }
 })
 ```
 
@@ -306,8 +314,15 @@ Registered errors appear in `rpc.discover` under `components.errors`, so consume
 Raise `ApplicationError` for custom error codes, or `ServerError` for implementation-defined errors:
 
 ```ruby
-raise UltimateJsonRpc::ApplicationError.new(code: 42, message: "Custom error", data: { "detail" => "info" })
-raise UltimateJsonRpc::ServerError.new(code: -32_001, message: "Server shutting down")
+server.expose_method("withdraw") do |amount|
+  raise UltimateJsonRpc::ApplicationError.new(code: 42, message: "Insufficient funds", data: { "balance" => 10 }) if amount > 10
+
+  "ok"
+end
+
+server.expose_method("status") do
+  raise UltimateJsonRpc::ServerError.new(code: -32_050, message: "Server shutting down")
+end
 ```
 
 Params are checked against the method's signature before it is called: a wrong number of positional arguments, a missing required keyword, or an unknown keyword returns Invalid params (`-32602`) without running the method. Every exception raised inside the method, including `ArgumentError`, becomes Internal error (`-32603`).
@@ -363,7 +378,7 @@ server.handle(request)  # still works
 - **Authorization** — `authorize("admin.*") { |req| ... }` for declarative access control
 - **Error handling** — standard JSON-RPC error codes, `ApplicationError`, and `ServerError`
 - **Error visibility** — `expose_errors: true` to include exception messages in error responses
-- **Rate limiting** — sliding-window `rate_limit(max:, period:)` with per-caller keying
+- **Rate limiting** — sliding-window `Extras::RateLimiter.new(server, max:, period:)` with per-caller keying
 - **Security** — Ruby's own dangerous methods (eval, send, system, etc.) can never be exposed
 - **Chainable API** — all setup methods return `self`
 - **Callable** — `to_proc` enables `requests.map(&server)`
@@ -422,6 +437,7 @@ UltimateJsonRpc::Extras::MCP.new(server).run
 
 Use the WebSocket adapter with any Rack-compatible library (e.g., `faye-websocket`):
 
+<!-- readme-test: skip (needs faye-websocket and a live connection) -->
 ```ruby
 require "ultimate_json_rpc/transport/websocket"
 
@@ -440,6 +456,7 @@ See `examples/websocket_server.ru` for a complete runnable example.
 
 Use the built-in TCP adapter for internal microservices:
 
+<!-- readme-test: skip (starts a server that runs until interrupted) -->
 ```ruby
 require "ultimate_json_rpc/transport/tcp"
 
@@ -501,18 +518,28 @@ require "ultimate_json_rpc/extras/test_helpers"
 class MyTest < Minitest::Test
   include UltimateJsonRpc::Extras::TestHelpers
 
+  def setup
+    @server = UltimateJsonRpc::Server.new.expose(Calculator)
+  end
+
   def test_addition
-    response = rpc_call(server, "add", params: [2, 3])
-    assert_rpc_success response, 5
+    response = rpc_call(@server, "add", params: [2, 3])
+    assert_rpc_success response, expected: 5
   end
 
   def test_method_not_found
-    response = rpc_call(server, "nonexistent")
+    response = rpc_call(@server, "nonexistent")
     assert_rpc_error response, code: -32_601
   end
 
   def test_notification
-    assert_rpc_notification server, "add", params: [1, 2]
+    assert_rpc_notification @server, "add", params: [1, 2]
+  end
+
+  def test_caller_identity
+    @server.expose_method("whoami") { UltimateJsonRpc.current_request.context[:user] }
+    response = rpc_call(@server, "whoami", context: { user: "alice" })
+    assert_rpc_success response, expected: "alice"
   end
 end
 ```
