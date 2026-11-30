@@ -128,6 +128,30 @@ class TestSpecBatch < Minitest::Test
     @server = build_spec_server
   end
 
+  def test_invalid_utf8_is_a_parse_error
+    request = "{\"jsonrpc\": \"2.0\", \"method\": \"sum\xFF\", \"params\": [1, 2], \"id\": 1}"
+
+    [request.b, request.dup.force_encoding(Encoding::UTF_8)].each do |bytes|
+      response = JSON.parse(@server.handle(bytes))
+
+      assert_equal(-32_700, response["error"]["code"])
+      assert_nil response["id"]
+    end
+  end
+
+  def test_invalid_utf8_in_params_is_a_parse_error
+    request = "{\"jsonrpc\": \"2.0\", \"method\": \"sum\", \"params\": [\"\xC3\"], \"id\": 1}".b
+
+    assert_equal(-32_700, JSON.parse(@server.handle(request))["error"]["code"])
+  end
+
+  def test_valid_utf8_in_a_binary_string_is_accepted
+    @server.expose_method("echo_text") { |text| text }
+    request = '{"jsonrpc": "2.0", "method": "echo_text", "params": ["héllo ✓"], "id": 1}'.b
+
+    assert_equal "héllo ✓", JSON.parse(@server.handle(request))["result"]
+  end
+
   def test_spec_batch_invalid_json
     request = '[{"jsonrpc": "2.0", "method": "sum", "params": [1,2,4], "id": "1"},' \
               '{"jsonrpc": "2.0", "method"'

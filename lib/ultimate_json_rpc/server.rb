@@ -218,7 +218,7 @@ module UltimateJsonRpc
     # env, authenticated user, ...). Each request starts with a copy of it as
     # its +request.context+.
     def handle(json_string, context: nil)
-      data = @json.parse(json_string)
+      data = @json.parse(utf8(json_string))
     rescue StandardError
       @json.generate(Core::Response.error(Core::PARSE_ERROR, nil))
     else
@@ -260,6 +260,19 @@ module UltimateJsonRpc
     def empty? = @handler.empty?
 
     private
+
+    # JSON text is UTF-8 (RFC 8259), but the json gem does not check the bytes
+    # inside strings. Unchecked, an invalid byte travels into a method name or
+    # a param and surfaces later as an Internal error when the response cannot
+    # be generated. Bytes tagged as binary (a Rack body) are read as UTF-8.
+    def utf8(text)
+      return text unless text.is_a?(String)
+
+      text = text.dup.force_encoding(Encoding::UTF_8) if text.encoding == Encoding::BINARY
+      raise EncodingError, "request is not valid UTF-8" unless text.valid_encoding?
+
+      text
+    end
 
     def serialize_single(data, context = nil)
       request = parse_request(data, context)

@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- A request containing bytes that are not valid UTF-8 now gets `-32700 Parse error`. It used to be parsed anyway and then answered with `-32603 Internal error`, because the response could not be generated.
+
 ## [2.0.0] - 2026-11-30
 
 **2.0 removes everything the gem used to decide on your behalf.** It registers exactly the methods you tell it to: no name is refused, no name is skipped, nothing is put into the request context unless you put it there, and `rpc.discover` is not answered unless you register it. Every registered method is callable by anyone who can reach the server. Compare `server.methods_list` before and after upgrading; the README has an upgrade table.
