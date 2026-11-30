@@ -367,7 +367,8 @@ module UltimateJsonRpc
     def error_details(err)
       case err
       when Core::MethodNotFound
-        [Core::METHOD_NOT_FOUND, Core::ERROR_MESSAGES[Core::METHOD_NOT_FOUND], generic_data(err)]
+        # The message only echoes the name the client sent, so it is never hidden.
+        [Core::METHOD_NOT_FOUND, Core::ERROR_MESSAGES[Core::METHOD_NOT_FOUND], err.message]
       when Core::ApplicationError, Core::ServerError then [err.code, err.message, err.rpc_data]
       when Core::InvalidParams then [Core::INVALID_PARAMS, nil, generic_data(err, GENERIC_PARAMS_DATA)]
       when Core::InvalidRequest then [Core::INVALID_REQUEST, nil, generic_data(err)]

@@ -554,14 +554,14 @@ class TestExposeErrorsOption < Minitest::Test
     assert_match(/must be integer/, response["error"]["data"])
   end
 
-  def test_method_not_found_hidden_by_default
+  def test_method_not_found_names_the_method_by_default
     server = UltimateJsonRpc::Server.new
 
     request = { "jsonrpc" => "2.0", "method" => "missing", "id" => 1 }
     response = JSON.parse(server.handle(JSON.generate(request)))
 
     assert_equal(-32_601, response["error"]["code"])
-    assert_equal "Internal server error", response["error"]["data"]
+    assert_equal "Method not found: missing", response["error"]["data"]
   end
 
   def test_method_not_found_exposed_when_enabled

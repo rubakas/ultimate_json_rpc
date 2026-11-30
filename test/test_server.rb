@@ -256,7 +256,7 @@ class TestServerCallable < Minitest::Test
     assert_nil response["id"]
   end
 
-  def test_method_not_found_hides_details_by_default
+  def test_method_not_found_names_the_method_by_default
     server = UltimateJsonRpc::Server.new
     server.expose(Calculator)
 
@@ -264,7 +264,7 @@ class TestServerCallable < Minitest::Test
     response = JSON.parse(server.handle(JSON.generate(request)))
 
     assert_equal(-32_601, response["error"]["code"])
-    assert_equal "Internal server error", response["error"]["data"]
+    assert_equal "Method not found: nonexistent", response["error"]["data"]
   end
 
   def test_inspect
