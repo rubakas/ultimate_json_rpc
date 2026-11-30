@@ -357,102 +357,101 @@ class TestHandlerParamDescriptors < Minitest::Test
   end
 end
 
-# Ruby's own dangerous methods are never exposed; application methods that
-# happen to share their names are.
-class TestHandlerDangerousMethods < Minitest::Test
-  DANGEROUS = %w[eval instance_eval class_eval module_eval send public_send __send__ system exec spawn fork
-                 define_method remove_method undef_method binding method_missing respond_to_missing?
-                 exit exit! abort require require_relative load open
-                 instance_variable_get instance_variable_set class_variable_get class_variable_set
-                 const_get const_set remove_const method
-                 include extend prepend attr_accessor attr_reader attr_writer
-                 public private protected].freeze
+# expose registers what the call says. No method name is special.
+class TestHandlerNoSpecialNames < Minitest::Test
+  NAMES = %w[eval send system open load method public freeze to_s inspect].freeze
 
-  DANGEROUS.each do |name|
-    define_method("test_only_cannot_expose_builtin_#{name.tr("?!", "qb")}") do
-      [Object.new, Module.new, Class.new].each do |target|
-        handler = UltimateJsonRpc::Core::Handler.new
-
-        assert_raises(ArgumentError) { handler.expose(target, only: [name]) }
-        assert_empty handler
-      end
-    end
-  end
-
-  %w[send public_send __send__ instance_eval instance_variable_get instance_variable_set method extend].each do |name|
-    define_method("test_public_builtin_#{name}_is_reported_as_dangerous") do
+  NAMES.each do |name|
+    define_method("test_expose_method_accepts_the_name_#{name}") do
       handler = UltimateJsonRpc::Core::Handler.new
-      err = assert_raises(ArgumentError) { handler.expose(Object.new, only: [name]) }
-
-      assert_match(/'#{name}' is dangerous/, err.message)
-    end
-  end
-
-  def test_discovery_refuses_builtin_dangerous_methods
-    handler = UltimateJsonRpc::Core::Handler.new
-    err = assert_raises(ArgumentError) { handler.expose(Kernel) }
-
-    assert_match(/dangerous/, err.message)
-  end
-
-  def test_application_method_with_a_dangerous_name_is_discovered
-    files = Module.new do
-      def self.open(path) = "opened #{path}"
-      def self.load(path) = "loaded #{path}"
-    end
-    handler = UltimateJsonRpc::Core::Handler.new
-    handler.expose(files)
-
-    assert_equal %w[load open], handler.methods_list
-    assert_equal "opened a.txt", handler.call("open", ["a.txt"])
-  end
-
-  # Discovery skips anything that overrides a method every Object has (to_s,
-  # inspect, send, ...), so such a method has to be named.
-  def test_application_override_of_an_object_method_is_exposed_when_named
-    mailer = Class.new { def send(message) = "sent #{message}" }
-    handler = UltimateJsonRpc::Core::Handler.new
-    capture_io { handler.expose(mailer.new) }
-
-    assert_empty handler
-
-    handler.expose(mailer.new, only: [:send])
-
-    assert_equal "sent hi", handler.call("send", ["hi"])
-  end
-
-  def test_application_method_with_a_dangerous_name_can_be_named_in_only
-    target = Object.new
-    target.define_singleton_method(:eval) { |expression| "evaluated #{expression}" }
-    handler = UltimateJsonRpc::Core::Handler.new
-    handler.expose(target, only: [:eval])
-
-    assert_equal "evaluated 1", handler.call("eval", ["1"])
-  end
-
-  DANGEROUS.each do |name|
-    define_method("test_expose_method_accepts_the_name_#{name.tr("?!", "qb")}") do
-      handler = UltimateJsonRpc::Core::Handler.new
-      handler.expose_method("files.#{name}") { "ok" }
       handler.expose_method(name) { "ok" }
+      handler.expose_method("files.#{name}") { "ok" }
 
       assert_equal "ok", handler.call(name, nil)
       assert_equal "ok", handler.call("files.#{name}", nil)
     end
+
+    define_method("test_#{name}_is_allowed_as_a_namespace") do
+      health = Module.new { def self.status = "up" }
+      handler = UltimateJsonRpc::Core::Handler.new
+      handler.expose(health, namespace: name)
+
+      assert_equal "up", handler.call("#{name}.status", nil)
+    end
   end
 
-  def test_dangerous_word_is_allowed_as_a_namespace
-    health = Module.new { def self.status = "up" }
+  def test_discovery_registers_every_public_method_the_module_defines
+    files = Module.new do
+      def self.open(path) = "opened #{path}"
+      def self.load(path) = "loaded #{path}"
+      def self.freeze = "frozen"
+    end
     handler = UltimateJsonRpc::Core::Handler.new
-    handler.expose(health, namespace: "system")
+    handler.expose(files)
 
-    assert_equal "up", handler.call("system.status", nil)
+    assert_equal %w[freeze load open], handler.methods_list
+    assert_equal "opened a.txt", handler.call("open", ["a.txt"])
+  end
+
+  def test_discovery_registers_every_public_method_the_class_defines
+    mailer = Class.new do
+      def send(message) = "sent #{message}"
+      def to_s = "mailer"
+      def deliver = "delivered"
+    end
+    handler = UltimateJsonRpc::Core::Handler.new
+    handler.expose(mailer.new)
+
+    assert_equal %w[deliver send to_s], handler.methods_list
+    assert_equal "sent hi", handler.call("send", ["hi"])
+  end
+
+  def test_except_removes_a_discovered_method
+    report = Class.new do
+      def run = "ran"
+      def to_s = "report"
+    end
+    handler = UltimateJsonRpc::Core::Handler.new
+    handler.expose(report.new, except: [:to_s])
+
+    assert_equal %w[run], handler.methods_list
+  end
+
+  def test_only_registers_exactly_what_is_named_even_a_ruby_method
+    handler = UltimateJsonRpc::Core::Handler.new
+    handler.expose("abc", only: %i[upcase length])
+
+    assert_equal %w[length upcase], handler.methods_list
+    assert_equal "ABC", handler.call("upcase", nil)
   end
 
   def test_rpc_prefix_stays_reserved
     handler = UltimateJsonRpc::Core::Handler.new
 
     assert_raises(ArgumentError) { handler.expose_method("rpc.custom") { nil } }
+  end
+end
+
+# A bare Object.new is a holder for singleton methods; Object is not its own
+# class, so whatever else has been defined on Object is not part of the target.
+class TestHandlerBareObject < Minitest::Test
+  def test_only_the_methods_defined_on_the_object_are_discovered
+    Object.class_eval { def __ujr_added_to_every_object = "everywhere" }
+    target = Object.new
+    target.define_singleton_method(:ping) { "pong" }
+    handler = UltimateJsonRpc::Core::Handler.new
+    handler.expose(target)
+
+    assert_equal %w[ping], handler.methods_list
+  ensure
+    Object.send(:remove_method, :__ujr_added_to_every_object)
+  end
+
+  def test_bare_object_without_methods_registers_nothing
+    handler = UltimateJsonRpc::Core::Handler.new
+    capture_io { handler.expose(Object.new) }
+
+    assert_empty handler
   end
 end
 

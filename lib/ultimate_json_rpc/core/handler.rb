@@ -6,29 +6,6 @@ module UltimateJsonRpc
     VARIADIC_DEFAULTS = { rest: "args", keyrest: "kwargs" }.freeze
     private_constant :VARIADIC_DEFAULTS
 
-    # Methods Ruby itself provides that must never become remotely callable.
-    # Only Ruby's own implementations are refused: a method the application
-    # defines under one of these names (Files.open, Jobs.spawn) is exposed like
-    # any other, as is any name passed to expose_method or used as a namespace.
-    DANGEROUS_METHODS = %w[
-      eval instance_eval class_eval module_eval
-      send public_send __send__
-      system exec spawn fork
-      define_method remove_method undef_method
-      binding method_missing respond_to_missing?
-      exit exit! abort
-      require require_relative load
-      open
-      instance_variable_get instance_variable_set
-      class_variable_get class_variable_set
-      const_get const_set remove_const
-      method
-      include extend prepend
-      attr_accessor attr_reader attr_writer
-      public private protected
-    ].freeze
-    private_constant :DANGEROUS_METHODS
-
     TYPE_CHECKS = {
       "string" => String, "number" => Numeric, "integer" => Integer,
       "boolean" => [TrueClass, FalseClass], "array" => Array,
@@ -302,54 +279,41 @@ module UltimateJsonRpc
         source[method_name.to_s]
       end
 
-      # only: names the methods to expose. Each is looked up on the target, so
-      # it may be inherited, mixed in or handled by respond_to_missing?.
+      # What expose registers is decided by the call alone, never by what a
+      # method happens to be called.
+      #
+      # With only:, exactly the named public methods, wherever they are defined.
       def named_callables(target, only)
         Array(only).map(&:to_s).uniq.to_h { |name| [name, named_callable(target, name)] }
       end
 
       def named_callable(target, name)
-        callable = begin
-          target.public_method(name)
-        rescue NameError
-          raise ArgumentError, "#{target.inspect} has no public method '#{name}'"
-        end
-        reject_dangerous!(name, callable)
-        callable
+        target.public_method(name)
+      rescue NameError
+        raise ArgumentError, "#{target.inspect} has no public method '#{name}'"
       end
 
-      # Without only:, exposes the methods the target defines itself.
+      # Without only:, the public methods defined directly on the target.
       def discovered_callables(target, except)
         names = defined_methods(target) - Array(except).map(&:to_s)
-        names.to_h do |name|
-          callable = target.method(name)
-          reject_dangerous!(name, callable)
-          [name, callable]
-        end
+        names.to_h { |name| [name, target.method(name)] }
       end
 
+      # A module or class: its own singleton methods, plus its instance methods
+      # when it extends itself. An instance: the methods of its class and those
+      # defined on the object itself. Object is not anyone's own class, so a
+      # bare Object.new contributes only what was defined on it.
       def defined_methods(target)
         names = target.singleton_methods(false)
-        if !target.is_a?(Module)
-          names |= target.class.public_instance_methods(false) - Object.public_instance_methods
-        elsif !target.is_a?(Class) && target.singleton_class.include?(target)
-          names |= target.public_instance_methods(false) # module with `extend self`
+        if target.is_a?(Module)
+          names |= target.public_instance_methods(false) if extends_itself?(target)
+        elsif !target.instance_of?(Object)
+          names |= target.class.public_instance_methods(false)
         end
         names.map(&:to_s)
       end
 
-      def reject_dangerous!(name, callable)
-        return unless DANGEROUS_METHODS.include?(name) && ruby_builtin?(callable)
-
-        raise ArgumentError, "method name '#{name}' is dangerous"
-      end
-
-      # True for a method Ruby implements itself: natively (no source location)
-      # or in its bundled Ruby core ("<internal:kernel>").
-      def ruby_builtin?(callable)
-        location = callable.source_location
-        location.nil? || location.first.start_with?("<internal:")
-      end
+      def extends_itself?(mod) = !mod.is_a?(Class) && mod.singleton_class.include?(mod)
 
       def validate_expose_args!(target, only, except)
         raise ArgumentError, "target must not be nil" if target.nil?

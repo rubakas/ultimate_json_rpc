@@ -38,7 +38,7 @@ bin/console            # Interactive console with gem loaded
 - `lib/ultimate_json_rpc/core/errors.rb` — error codes, ERROR_MESSAGES, all error classes (UltimateJsonRpc::Core::InvalidRequest, InvalidParams, MethodNotFound, ApplicationError, ServerError)
 - `lib/ultimate_json_rpc/core/request.rb` — JSON-RPC request parsing, validation, deep-frozen immutable attributes, mutable context seeded by the transport via `handle(json, context:)` (UltimateJsonRpc::Core::Request)
 - `lib/ultimate_json_rpc/core/response.rb` — JSON-RPC response building (UltimateJsonRpc::Core::Response)
-- `lib/ultimate_json_rpc/core/handler.rb` — method registry, dispatch, introspection, callable support, method lookup for expose (discovery vs names given in only:), blocklist of Ruby's own dangerous methods, signature check before dispatch, param schema validation, freeze (UltimateJsonRpc::Core::Handler)
+- `lib/ultimate_json_rpc/core/handler.rb` — method registry, dispatch, introspection, callable support, method lookup for expose (public methods defined directly on the target, or exactly the names given in only:; no name-based filtering), signature check before dispatch, param schema validation, freeze (UltimateJsonRpc::Core::Handler)
 - `lib/ultimate_json_rpc/server.rb` — public API: expose, handle/call, middleware, rpc.discover, service metadata, max_batch_size, expose_errors, timeout, concurrent_batches, instrumentation hooks, freeze
 - `lib/ultimate_json_rpc/transport/rack.rb` — optional Rack adapter (UltimateJsonRpc::Transport::Rack), NOT auto-required
 - `lib/ultimate_json_rpc/transport/stdio.rb` — optional stdio adapter (UltimateJsonRpc::Transport::Stdio), NOT auto-required
@@ -64,7 +64,7 @@ bin/console            # Interactive console with gem loaded
 - `test/core/test_ultimate_json_rpc.rb` — version, constants, error class hierarchy
 - `test/core/test_request.rb` — Request unit tests: validation, notification?, freezing, edge cases
 - `test/core/test_response.rb` — Response module unit tests: success/error structure, data handling
-- `test/core/test_handler.rb` — handler unit tests, freeze, param descriptors, dangerous methods
+- `test/core/test_handler.rb` — handler unit tests, freeze, param descriptors, which methods expose registers
 - `test/core/test_errors.rb` — server errors, application errors, server errors, request/param validation, expose_errors option
 - `test/test_server.rb` — core dispatch, notifications, handle_parsed, callable, edge cases, freeze
 - `test/test_error_catalog.rb` — error catalog: register_error, discover output, freeze, validation

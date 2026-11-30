@@ -49,12 +49,16 @@ server.expose_method("greet") { |name:, greeting: "Hello"| "#{greeting}, #{name}
 
 ### Which methods get exposed
 
-`expose(target)` publishes the public methods the target defines itself:
+Exactly what you register, and nothing is decided by a method's name.
+
+`expose(target)` registers the public methods defined directly on the target:
 
 - a module or class: its own singleton methods (`def self.add`), plus the instance methods of a module that does `extend self`
-- an instance: the public instance methods of its class, and its own singleton methods
+- an instance: the public methods defined in its class, and those defined on the object itself
 
-Inherited and mixed-in methods are left out, and so is anything that overrides a method every object has (`to_s`, `inspect`, `send`). To publish one of those, name it:
+That includes a `to_s` or `send` you wrote yourself. It does not include inherited or mixed-in methods.
+
+`only:` registers exactly the public methods you name, wherever they are defined, and raises `ArgumentError` for a name the target does not have. `except:` removes names from what `expose(target)` would register.
 
 ```ruby
 class Report
@@ -63,13 +67,11 @@ class Report
   def draft_notes = "not for clients"
 end
 
-server.expose(Report.new, only: [:title, :to_s])                      # title, to_s: looked up on the object
-server.expose(Report.new, namespace: "all", except: [:draft_notes])   # all.title: everything it defines, minus these
+server.expose(Report.new, except: [:draft_notes])                # title, to_s
+server.expose(Report.new, namespace: "brief", only: [:title])    # brief.title
 ```
 
-`only:` raises `ArgumentError` for a name the target has no public method for.
-
-Ruby's own `eval`, `send`, `system`, `instance_variable_get` and the like are never exposed, even when named in `only:`. A method your code defines under one of those names (`Files.open`, `Mailer#send`) is treated like any other, and `expose_method` and `namespace:` accept any name.
+A client can only ever call a registered name, so there is no list of forbidden method names: `server.expose(obj, only: [:instance_eval])` does what it says. `server.methods_list` shows what is registered.
 
 ### Chainable API
 
@@ -381,7 +383,7 @@ server.handle(request)  # still works
 - **Error handling** — standard JSON-RPC error codes, `ApplicationError`, and `ServerError`
 - **Error visibility** — `expose_errors: true` to include exception messages in error responses
 - **Rate limiting** — sliding-window `Extras::RateLimiter.new(server, max:, period:)` with per-caller keying
-- **Security** — Ruby's own dangerous methods (eval, send, system, etc.) can never be exposed
+- **Explicit surface** — a client can only call what you registered; `methods_list` shows it
 - **Chainable API** — all setup methods return `self`
 - **Callable** — `to_proc` enables `requests.map(&server)`
 - **Rack adapter** — `UltimateJsonRpc::Transport::Rack.new(server)` for instant HTTP deployment
