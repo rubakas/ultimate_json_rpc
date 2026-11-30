@@ -165,12 +165,12 @@ class TestServerMethodFiltering < Minitest::Test
     refute_includes server.methods_list, "divide"
   end
 
-  def test_expose_only_with_no_matches
+  def test_expose_only_with_unknown_method_raises
     server = UltimateJsonRpc::Server.new
-    _, err = capture_io { server.expose(Calculator, only: [:nonexistent]) }
+    err = assert_raises(ArgumentError) { server.expose(Calculator, only: [:nonexistent]) }
 
+    assert_match(/Calculator has no public method 'nonexistent'/, err.message)
     assert_equal 0, server.size
-    assert_match(/registered 0 methods/, err)
   end
 
   def test_expose_except_with_single_symbol

@@ -357,60 +357,185 @@ class TestHandlerParamDescriptors < Minitest::Test
   end
 end
 
+# Ruby's own dangerous methods are never exposed; application methods that
+# happen to share their names are.
 class TestHandlerDangerousMethods < Minitest::Test
-  %w[eval instance_eval class_eval module_eval send public_send __send__ system exec spawn fork
-     define_method remove_method undef_method binding method_missing respond_to_missing?
-     exit exit! abort require require_relative load open
-     include extend prepend attr_accessor attr_reader attr_writer
-     public private protected].each do |name|
-    safe_name = name.tr("?", "_q")
-    define_method("test_expose_rejects_#{safe_name}") do
-      handler = UltimateJsonRpc::Core::Handler.new
-      err = assert_raises(ArgumentError) { handler.expose_method(name) { nil } }
-      assert_match(/dangerous/, err.message)
+  DANGEROUS = %w[eval instance_eval class_eval module_eval send public_send __send__ system exec spawn fork
+                 define_method remove_method undef_method binding method_missing respond_to_missing?
+                 exit exit! abort require require_relative load open
+                 instance_variable_get instance_variable_set class_variable_get class_variable_set
+                 const_get const_set remove_const method
+                 include extend prepend attr_accessor attr_reader attr_writer
+                 public private protected].freeze
+
+  DANGEROUS.each do |name|
+    define_method("test_only_cannot_expose_builtin_#{name.tr("?!", "qb")}") do
+      [Object.new, Module.new, Class.new].each do |target|
+        handler = UltimateJsonRpc::Core::Handler.new
+
+        assert_raises(ArgumentError) { handler.expose(target, only: [name]) }
+        assert_empty handler
+      end
     end
   end
 
-  def test_expose_rejects_namespaced_dangerous_method
+  %w[send public_send __send__ instance_eval instance_variable_get instance_variable_set method extend].each do |name|
+    define_method("test_public_builtin_#{name}_is_reported_as_dangerous") do
+      handler = UltimateJsonRpc::Core::Handler.new
+      err = assert_raises(ArgumentError) { handler.expose(Object.new, only: [name]) }
+
+      assert_match(/'#{name}' is dangerous/, err.message)
+    end
+  end
+
+  def test_discovery_refuses_builtin_dangerous_methods
     handler = UltimateJsonRpc::Core::Handler.new
-    err = assert_raises(ArgumentError) { handler.expose_method("ns.eval") { nil } }
+    err = assert_raises(ArgumentError) { handler.expose(Kernel) }
+
     assert_match(/dangerous/, err.message)
   end
 
-  def test_expose_rejects_dangerous_from_target
-    target = Object.new
-    target.define_singleton_method(:eval) { "nope" }
-    handler = UltimateJsonRpc::Core::Handler.new
-    assert_raises(ArgumentError) { handler.expose(target) }
-  end
-
-  def test_expose_rejects_dangerous_namespace
-    handler = UltimateJsonRpc::Core::Handler.new
-    target = Object.new
-    target.define_singleton_method(:safe) { "ok" }
-    err = assert_raises(ArgumentError) { handler.expose(target, namespace: "eval") }
-    assert_match(/dangerous/, err.message)
-  end
-
-  def test_expose_allows_safe_name_evaluate
-    handler = UltimateJsonRpc::Core::Handler.new
-    handler.expose_method("evaluate") { "ok" }
-    assert handler.method?("evaluate")
-  end
-
-  def test_expose_allows_safe_names_similar_to_dangerous
-    handler = UltimateJsonRpc::Core::Handler.new
-    %w[including extended prepending publicly privately].each do |safe_name|
-      handler.expose_method(safe_name) { "ok" }
-      assert handler.method?(safe_name)
+  def test_application_method_with_a_dangerous_name_is_discovered
+    files = Module.new do
+      def self.open(path) = "opened #{path}"
+      def self.load(path) = "loaded #{path}"
     end
+    handler = UltimateJsonRpc::Core::Handler.new
+    handler.expose(files)
+
+    assert_equal %w[load open], handler.methods_list
+    assert_equal "opened a.txt", handler.call("open", ["a.txt"])
   end
 
-  %w[instance_variable_get instance_variable_set class_variable_get class_variable_set
-     const_get const_set remove_const method].each do |dangerous|
-    define_method("test_expose_method_#{dangerous}_is_blocked") do
+  # Discovery skips anything that overrides a method every Object has (to_s,
+  # inspect, send, ...), so such a method has to be named.
+  def test_application_override_of_an_object_method_is_exposed_when_named
+    mailer = Class.new { def send(message) = "sent #{message}" }
+    handler = UltimateJsonRpc::Core::Handler.new
+    capture_io { handler.expose(mailer.new) }
+
+    assert_empty handler
+
+    handler.expose(mailer.new, only: [:send])
+
+    assert_equal "sent hi", handler.call("send", ["hi"])
+  end
+
+  def test_application_method_with_a_dangerous_name_can_be_named_in_only
+    target = Object.new
+    target.define_singleton_method(:eval) { |expression| "evaluated #{expression}" }
+    handler = UltimateJsonRpc::Core::Handler.new
+    handler.expose(target, only: [:eval])
+
+    assert_equal "evaluated 1", handler.call("eval", ["1"])
+  end
+
+  DANGEROUS.each do |name|
+    define_method("test_expose_method_accepts_the_name_#{name.tr("?!", "qb")}") do
       handler = UltimateJsonRpc::Core::Handler.new
-      assert_raises(ArgumentError) { handler.expose_method(dangerous) { nil } }
+      handler.expose_method("files.#{name}") { "ok" }
+      handler.expose_method(name) { "ok" }
+
+      assert_equal "ok", handler.call(name, nil)
+      assert_equal "ok", handler.call("files.#{name}", nil)
     end
+  end
+
+  def test_dangerous_word_is_allowed_as_a_namespace
+    health = Module.new { def self.status = "up" }
+    handler = UltimateJsonRpc::Core::Handler.new
+    handler.expose(health, namespace: "system")
+
+    assert_equal "up", handler.call("system.status", nil)
+  end
+
+  def test_rpc_prefix_stays_reserved
+    handler = UltimateJsonRpc::Core::Handler.new
+
+    assert_raises(ArgumentError) { handler.expose_method("rpc.custom") { nil } }
+  end
+end
+
+# Which methods expose finds by itself, and which it finds when they are named.
+class TestHandlerExposeLookup < Minitest::Test
+  module Polite
+    def greet = "hello"
+  end
+
+  class Base
+    def from_base = "from base"
+  end
+
+  class Service < Base
+    include Polite
+
+    def own = "own"
+
+    private
+
+    def secret = "secret"
+  end
+
+  module SelfExtended
+    extend self
+
+    def hi = "hi"
+
+    private
+
+    def hidden = "hidden"
+  end
+
+  def setup
+    @handler = UltimateJsonRpc::Core::Handler.new
+  end
+
+  def test_discovery_finds_only_the_methods_the_class_defines
+    @handler.expose(Service.new)
+
+    assert_equal %w[own], @handler.methods_list
+  end
+
+  def test_only_finds_inherited_and_mixed_in_methods
+    @handler.expose(Service.new, only: %i[from_base greet own])
+
+    assert_equal %w[from_base greet own], @handler.methods_list
+    assert_equal "from base", @handler.call("from_base", nil)
+    assert_equal "hello", @handler.call("greet", nil)
+  end
+
+  def test_only_finds_methods_from_an_extended_module
+    service = Module.new
+    service.extend(Polite)
+    @handler.expose(service, only: [:greet])
+
+    assert_equal "hello", @handler.call("greet", nil)
+  end
+
+  def test_only_rejects_a_name_the_target_does_not_have
+    err = assert_raises(ArgumentError) { @handler.expose(Service.new, only: %i[own missing]) }
+
+    assert_match(/has no public method 'missing'/, err.message)
+    assert_empty @handler
+  end
+
+  def test_only_rejects_a_private_method
+    err = assert_raises(ArgumentError) { @handler.expose(Service.new, only: [:secret]) }
+
+    assert_match(/has no public method 'secret'/, err.message)
+  end
+
+  def test_discovery_finds_methods_of_a_module_that_extends_itself
+    @handler.expose(SelfExtended)
+
+    assert_equal %w[hi], @handler.methods_list
+    assert_equal "hi", @handler.call("hi", nil)
+  end
+
+  def test_except_applies_to_a_module_that_extends_itself
+    _, err = capture_io { @handler.expose(SelfExtended, except: [:hi]) }
+
+    assert_empty @handler
+    assert_match(/registered 0 methods/, err)
   end
 end

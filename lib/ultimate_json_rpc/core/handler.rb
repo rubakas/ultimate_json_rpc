@@ -6,6 +6,10 @@ module UltimateJsonRpc
     VARIADIC_DEFAULTS = { rest: "args", keyrest: "kwargs" }.freeze
     private_constant :VARIADIC_DEFAULTS
 
+    # Methods Ruby itself provides that must never become remotely callable.
+    # Only Ruby's own implementations are refused: a method the application
+    # defines under one of these names (Files.open, Jobs.spawn) is exposed like
+    # any other, as is any name passed to expose_method or used as a namespace.
     DANGEROUS_METHODS = %w[
       eval instance_eval class_eval module_eval
       send public_send __send__
@@ -188,10 +192,10 @@ module UltimateJsonRpc
                  params_schema: nil)
         validate_expose_args!(target, only, except)
         prefix = namespace.to_s.then { |ns| ns.empty? ? "" : "#{ns}." }
-        methods = filter_methods(callable_methods(target), only: only, except: except)
-        Kernel.warn "UltimateJsonRpc: expose registered 0 methods from #{target.inspect}" if methods.empty?
-        methods.each do |m|
-          register_exposed(prefix:, method_name: m, target:, descriptions:, returns:, deprecated:, params_schema:)
+        callables = only ? named_callables(target, only) : discovered_callables(target, except)
+        Kernel.warn "UltimateJsonRpc: expose registered 0 methods from #{target.inspect}" if callables.empty?
+        callables.each do |method_name, callable|
+          register_exposed(prefix:, method_name:, callable:, descriptions:, returns:, deprecated:, params_schema:)
         end
       end
 
@@ -270,10 +274,9 @@ module UltimateJsonRpc
         desc
       end
 
-      def register_exposed(prefix:, method_name:, target:, descriptions:, returns:, deprecated:, params_schema:)
+      def register_exposed(prefix:, method_name:, callable:, descriptions:, returns:, deprecated:, params_schema:)
         full_name = "#{prefix}#{method_name}"
         validate_method_name!(full_name)
-        callable = target.method(method_name.to_sym)
         @entries[full_name] = Entry.new(
           callable: callable,
           signature: build_signature(callable),
@@ -299,25 +302,53 @@ module UltimateJsonRpc
         source[method_name.to_s]
       end
 
-      def callable_methods(target)
-        if target.is_a?(Module)
-          target.singleton_methods(false).map(&:to_s)
-        else
-          ((target.class.public_instance_methods(false) - Object.public_instance_methods) |
-           target.singleton_methods(false)).map(&:to_s)
+      # only: names the methods to expose. Each is looked up on the target, so
+      # it may be inherited, mixed in or handled by respond_to_missing?.
+      def named_callables(target, only)
+        Array(only).map(&:to_s).uniq.to_h { |name| [name, named_callable(target, name)] }
+      end
+
+      def named_callable(target, name)
+        callable = begin
+          target.public_method(name)
+        rescue NameError
+          raise ArgumentError, "#{target.inspect} has no public method '#{name}'"
+        end
+        reject_dangerous!(name, callable)
+        callable
+      end
+
+      # Without only:, exposes the methods the target defines itself.
+      def discovered_callables(target, except)
+        names = defined_methods(target) - Array(except).map(&:to_s)
+        names.to_h do |name|
+          callable = target.method(name)
+          reject_dangerous!(name, callable)
+          [name, callable]
         end
       end
 
-      def filter_methods(methods, only:, except:)
-        if only
-          allowed = Array(only).map(&:to_s)
-          methods.select { |m| allowed.include?(m) }
-        elsif except
-          blocked = Array(except).map(&:to_s)
-          methods.reject { |m| blocked.include?(m) }
-        else
-          methods
+      def defined_methods(target)
+        names = target.singleton_methods(false)
+        if !target.is_a?(Module)
+          names |= target.class.public_instance_methods(false) - Object.public_instance_methods
+        elsif !target.is_a?(Class) && target.singleton_class.include?(target)
+          names |= target.public_instance_methods(false) # module with `extend self`
         end
+        names.map(&:to_s)
+      end
+
+      def reject_dangerous!(name, callable)
+        return unless DANGEROUS_METHODS.include?(name) && ruby_builtin?(callable)
+
+        raise ArgumentError, "method name '#{name}' is dangerous"
+      end
+
+      # True for a method Ruby implements itself: natively (no source location)
+      # or in its bundled Ruby core ("<internal:kernel>").
+      def ruby_builtin?(callable)
+        location = callable.source_location
+        location.nil? || location.first.start_with?("<internal:")
       end
 
       def validate_expose_args!(target, only, except)
@@ -329,16 +360,8 @@ module UltimateJsonRpc
         raise ArgumentError, "method name must not be empty" if name.empty?
         raise ArgumentError, "method names starting with 'rpc.' are reserved" if name.start_with?("rpc.")
 
-        validate_segments!(name)
+        raise ArgumentError, "method name contains empty segment" if name.split(".", -1).any?(&:empty?)
         raise ArgumentError, "method '#{name}' is already registered" if @entries.key?(name)
-      end
-
-      def validate_segments!(name)
-        segments = name.include?(".") ? name.split(".", -1) : [name]
-        segments.each do |segment|
-          raise ArgumentError, "method name contains empty segment" if segment.empty?
-          raise ArgumentError, "method name '#{segment}' is dangerous" if DANGEROUS_METHODS.include?(segment)
-        end
       end
 
       def resolve_callable(callable, block)

@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- The dangerous-method blocklist now applies only to methods Ruby itself implements. A method your code defines under one of those names (`Files.open`, `Jobs.spawn`, `Mailer#send`) is exposed like any other, `expose_method` accepts any name, and a blocklisted word can be used as a namespace (`system.status`). Previously all of these raised "method name '...' is dangerous". Ruby's own `eval`, `send`, `system`, `instance_variable_get` and the rest are still refused, including when named in `only:`.
+- `expose(target, only: [...])` now looks each name up on the target instead of filtering the list of methods `expose` would find by itself, so it reaches inherited and mixed-in methods and overrides of `Object` methods such as `to_s`.
+- **Breaking:** `only:` raises `ArgumentError` for a name the target has no public method for. Previously the name was ignored, with a warning only when nothing at all was exposed.
+
 ### Fixed
+- `expose` found no methods on a module that uses `extend self`.
 - A "Method not found" error carried `data: "Internal server error"` unless `expose_errors` was on. It now always carries `data: "Method not found: <name>"`, as the README already described.
 
 ## [1.1.0] - 2026-11-30

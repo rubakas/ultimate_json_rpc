@@ -46,6 +46,24 @@ server.expose_method("double", description: "Double a number") { |n| n * 2 }
 server.expose_method("greet") { |name:, greeting: "Hello"| "#{greeting}, #{name}!" }
 ```
 
+### Which methods get exposed
+
+`expose(target)` publishes the public methods the target defines itself:
+
+- a module or class: its own singleton methods (`def self.add`), plus the instance methods of a module that does `extend self`
+- an instance: the public instance methods of its class, and its own singleton methods
+
+Inherited and mixed-in methods are left out, and so is anything that overrides a method every object has (`to_s`, `inspect`, `send`). To publish one of those, name it:
+
+```ruby
+server.expose(report, only: [:title, :to_s])    # looked up on the object, wherever they are defined
+server.expose(report, except: [:internal_step]) # everything it defines, minus these
+```
+
+`only:` raises `ArgumentError` for a name the target has no public method for.
+
+Ruby's own `eval`, `send`, `system`, `instance_variable_get` and the like are never exposed, even when named in `only:`. A method your code defines under one of those names (`Files.open`, `Mailer#send`) is treated like any other, and `expose_method` and `namespace:` accept any name.
+
 ### Chainable API
 
 All setup methods return `self`, and the server is callable via `to_proc`:
@@ -324,11 +342,11 @@ server.handle(request)  # still works
 ### Features
 
 - **JSON-RPC 2.0** compliant (requests, notifications, batch requests)
-- **Expose modules** — singleton methods become RPC methods
+- **Expose modules** — singleton methods become RPC methods, including modules that `extend self`
 - **Expose instances** — public methods become RPC methods
 - **Expose blocks** — `server.expose_method("name") { ... }` for standalone methods
 - **Namespacing** — `server.expose(obj, namespace: "ns")` makes methods callable as `ns.method_name`
-- **Method filtering** — `server.expose(obj, only: [:add])` or `except: [:internal]`
+- **Method filtering** — `server.expose(obj, only: [:add])` or `except: [:internal]`; `only:` also reaches inherited methods
 - **Method descriptions** — `descriptions:` hash or `description:` keyword for discovery
 - **Return type annotations** — `returns:` hash or keyword for discovery metadata
 - **Service metadata** — `name:` and `version:` appear in `rpc.discover` responses
@@ -346,7 +364,7 @@ server.handle(request)  # still works
 - **Error handling** — standard JSON-RPC error codes, `ApplicationError`, and `ServerError`
 - **Error visibility** — `expose_errors: true` to include exception messages in error responses
 - **Rate limiting** — sliding-window `rate_limit(max:, period:)` with per-caller keying
-- **Security** — dangerous methods (eval, system, exec, etc.) are automatically blocked
+- **Security** — Ruby's own dangerous methods (eval, send, system, etc.) can never be exposed
 - **Chainable API** — all setup methods return `self`
 - **Callable** — `to_proc` enables `requests.map(&server)`
 - **Rack adapter** — `UltimateJsonRpc::Transport::Rack.new(server)` for instant HTTP deployment
