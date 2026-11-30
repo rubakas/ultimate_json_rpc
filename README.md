@@ -11,7 +11,7 @@ Network-agnostic JSON-RPC 2.0 server that exposes Ruby modules, classes, and ins
 
 > [!WARNING]
 > **Every method you register can be called by anyone who can reach the server, with any arguments.**
-> UltimateJsonRpc registers exactly what you tell it to and nothing else. It has no list of forbidden methods, skips nothing because of its name, adds no authentication, and puts nothing into the request context on its own. `server.expose(obj)` publishes every public method defined on `obj`. Read [Which methods get exposed](#which-methods-get-exposed) before you expose anything.
+> UltimateJsonRpc registers exactly what you tell it to and nothing else. It has no list of forbidden methods, skips nothing because of its name, adds no authentication, puts nothing into the request context on its own, and does not describe its methods to clients unless you register that too. `server.expose(obj)` publishes every public method defined on `obj`. Read [Which methods get exposed](#which-methods-get-exposed) before you expose anything.
 
 ## Installation
 
@@ -72,7 +72,7 @@ What follows from these rules is your responsibility, not the gem's:
 - **There is no list of forbidden methods.** `server.expose(Kernel)` registers `system`, `eval` and `exec`. `only: [:instance_eval]` registers `instance_eval`. Versions before 2.0 refused these; 2.0 does what the call says.
 - **No method is skipped because of what it is called.** If your class defines a public `to_s`, `inspect` or `send`, `server.expose(obj)` registers it.
 - **`expose(target)` takes the method list as it is when it runs.** A public method someone adds to an exposed class later is published at the next boot, and nobody is asked. Use `only:` to make the list part of your code.
-- **`rpc.discover` always answers**, and describes every registered method to any client. To switch it off: `server.authorize("rpc.discover") { false }`.
+- **The server does not describe itself to clients.** `rpc.discover` is "Method not found" until you call `server.expose_discovery`; after that it lists every registered method to anyone who asks ([Service discovery](#service-discovery)).
 
 State the list, look at it, and lock it:
 
@@ -114,13 +114,24 @@ server.expose(Calculator, returns: { add: { "type" => "number" } })
 
 ### Service discovery
 
-Built-in `rpc.discover` returns an [OpenRPC](https://open-rpc.org/) 1.3.2-compatible document:
+The server can describe its methods as an [OpenRPC](https://open-rpc.org/) 1.3.2-compatible document. Your own code can always read it:
 
 ```ruby
+server.openrpc_document
+# => {"openrpc"=>"1.3.2", "info"=>{"title"=>"My API", "version"=>"1.0"}, "methods"=>[...]}
+```
+
+**Clients cannot, unless you say so.** `rpc.discover` is not answered until you register it:
+
+```ruby
+server.expose_discovery
+
 request = '{"jsonrpc":"2.0","method":"rpc.discover","id":1}'
 server.handle(request)
 # => '{"jsonrpc":"2.0","result":{"openrpc":"1.3.2","info":{"title":"My API","version":"1.0"},"methods":[...]},"id":1}'
 ```
+
+Once registered, it tells any client the name, parameters and description of every method. To limit who may ask, use `server.authorize("rpc.discover") { |request| ... }`.
 
 ### Middleware
 
@@ -252,7 +263,7 @@ server.expose(Calculator, params_schema: {
 })
 ```
 
-Supported JSON Schema keywords: `type` (`string`, `number`, `integer`, `boolean`, `array`, `object`, `null`) and `enum`. On mismatch, returns `-32602 Invalid params` with a descriptive message. Schemas also appear in `rpc.discover` output.
+Supported JSON Schema keywords: `type` (`string`, `number`, `integer`, `boolean`, `array`, `object`, `null`) and `enum`. On mismatch, returns `-32602 Invalid params` with a descriptive message. Schemas also appear in the OpenRPC document.
 
 ### Method deprecation
 
@@ -264,7 +275,7 @@ server.expose_method("old_multiply", deprecated: "Use multiply_v2 instead") { |a
 server.expose(Calculator, deprecated: { add: "Use add_v2" })
 ```
 
-Deprecated methods still work normally but appear flagged in `rpc.discover` output.
+Deprecated methods still work normally but appear flagged in the OpenRPC document.
 
 ### Per-method profiling
 
@@ -327,7 +338,7 @@ server.register_error(code: 42, message: "InsufficientFunds", description: "Acco
 server.register_error(code: 43, message: "AccountLocked")
 ```
 
-Registered errors appear in `rpc.discover` under `components.errors`, so consumers know which error codes to expect.
+Registered errors appear in the OpenRPC document under `components.errors`, so consumers know which error codes to expect.
 
 ### Error handling
 
@@ -384,9 +395,9 @@ server.handle(request)  # still works
 - **Method filtering** — `server.expose(obj, only: [:add])` or `except: [:internal]`; `only:` also reaches inherited methods
 - **Method descriptions** — `descriptions:` hash or `description:` keyword for discovery
 - **Return type annotations** — `returns:` hash or keyword for discovery metadata
-- **Service metadata** — `name:` and `version:` appear in `rpc.discover` responses
+- **Service metadata** — `name:` and `version:` appear in the OpenRPC document
 - **Positional and keyword params** — arrays map to positional args, objects map to keyword args
-- **Service discovery** — built-in `rpc.discover` returns OpenRPC 1.3.2-compatible schema
+- **Service discovery** — `server.openrpc_document` for you; `rpc.discover` for clients once you call `expose_discovery`
 - **Middleware** — `server.use { |request, next_call| ... }` for cross-cutting concerns
 - **Request context** — transports seed `request.context`; methods read it via `UltimateJsonRpc.current_request`
 - **Scoped middleware** — `only:` / `except:` with glob patterns to target specific methods or namespaces
@@ -394,7 +405,7 @@ server.handle(request)  # still works
 - **Parameter validation** — `params_schema:` with JSON Schema types and enum constraints
 - **Request timeout** — `Server.new(timeout: 5)` prevents slow handlers from blocking
 - **Method deprecation** — mark methods as deprecated in discovery metadata
-- **Error catalog** — `register_error` documents app error codes in `rpc.discover`
+- **Error catalog** — `register_error` documents app error codes in the OpenRPC document
 - **Authorization** — `authorize("admin.*") { |req| ... }` for declarative access control
 - **Error handling** — standard JSON-RPC error codes, `ApplicationError`, and `ServerError`
 - **Error visibility** — `expose_errors: true` to include exception messages in error responses
@@ -574,6 +585,7 @@ end
 | `expose(obj)` skipped a method your class defined when every object has one of that name (`to_s`, `inspect`, `send`, `hash`, `==`). | It is registered like any other public method. | Remove it with `except:`, or use `only:`. |
 | `only:` ignored a name the target did not have. | `only:` raises `ArgumentError` for it, and finds inherited methods. | Fix the name. |
 | (1.1 only) The Rack and WebSocket adapters put `{ rack_env: env }` into `request.context`. | The context is empty unless you pass `context:`. | `Transport::Rack.new(server, context: ->(env) { { token: env["HTTP_AUTHORIZATION"] } })` |
+| `rpc.discover` was always answered. | It is "Method not found" until you register it. | `server.expose_discovery`, if clients need it. `server.openrpc_document` and `Extras::Docs` work without it. |
 | "Method not found" carried `data: "Internal server error"`. | It carries `data: "Method not found: <name>"`. | Nothing, unless a client matched on the old text. |
 
 ## Development

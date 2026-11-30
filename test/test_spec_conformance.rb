@@ -222,6 +222,7 @@ class TestIntegration < Minitest::Test
   end
 
   def test_discover_lists_all_methods
+    @server.expose_discovery
     result = call(@server, "rpc.discover", id: 1)
     method_names = result["methods"].map { |m| m["name"] }
 

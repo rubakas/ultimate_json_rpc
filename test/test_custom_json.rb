@@ -60,6 +60,7 @@ class TestCustomJSONSerializer < Minitest::Test
   def test_custom_serializer_with_discover
     server = UltimateJsonRpc::Server.new(json: CustomJSON)
     server.expose(Calculator)
+    server.expose_discovery
     response = JSON.parse(server.handle('{"jsonrpc":"2.0","method":"rpc.discover","id":1}'))
 
     assert response["result"].key?("methods")

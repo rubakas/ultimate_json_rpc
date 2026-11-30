@@ -179,13 +179,22 @@ class TestDocs < Minitest::Test
   end
 end
 
-class TestDocsDiscoverGuard < Minitest::Test
-  def test_docs_raises_when_discover_blocked_by_middleware
+# Docs reads the description from the server itself, not by calling rpc.discover.
+class TestDocsWithoutDiscovery < Minitest::Test
+  def test_docs_work_when_discovery_is_not_exposed
+    server = UltimateJsonRpc::Server.new(name: "API")
+    server.expose(Calculator)
+
+    refute_predicate server, :discovery?
+    assert_match(/add/, UltimateJsonRpc::Extras::Docs.new(server).to_markdown)
+  end
+
+  def test_docs_do_not_run_middleware
     server = UltimateJsonRpc::Server.new
     server.expose(Calculator)
-    server.use(only: "rpc.discover") { |_req, _nxt| raise UltimateJsonRpc::Core::InvalidRequest, "blocked" }
+    server.expose_discovery
+    server.use { |_req, _nxt| raise UltimateJsonRpc::Core::InvalidRequest, "blocked" }
 
-    error = assert_raises(RuntimeError) { UltimateJsonRpc::Extras::Docs.new(server).to_markdown }
-    assert_match(/rpc\.discover returned an error/, error.message)
+    assert_match(/add/, UltimateJsonRpc::Extras::Docs.new(server).to_markdown)
   end
 end

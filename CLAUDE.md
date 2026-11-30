@@ -35,6 +35,7 @@ The gem does exactly what the developer's call says and adds nothing on its own.
 
 - No list of forbidden or "dangerous" method names, and no filtering or skipping by method name anywhere in `expose`.
 - `expose(target)` registers the public methods defined directly on the target; `only:` registers exactly the named methods. No other rules.
+- `rpc.discover` is not answered unless the developer calls `server.expose_discovery`. The application itself reads the description with `server.openrpc_document`.
 - Adapters put nothing into `request.context` unless the developer passes `context:`. No Rack env, headers, peer address or client info by default.
 - A new default that publishes, collects or passes along something the developer did not ask for needs the maintainer's explicit approval first.
 
@@ -48,7 +49,7 @@ The gem does exactly what the developer's call says and adds nothing on its own.
 - `lib/ultimate_json_rpc/core/request.rb` — JSON-RPC request parsing, validation, deep-frozen immutable attributes, mutable context seeded by the transport via `handle(json, context:)` (UltimateJsonRpc::Core::Request)
 - `lib/ultimate_json_rpc/core/response.rb` — JSON-RPC response building (UltimateJsonRpc::Core::Response)
 - `lib/ultimate_json_rpc/core/handler.rb` — method registry, dispatch, introspection, callable support, method lookup for expose (public methods defined directly on the target, or exactly the names given in only:; no name-based filtering), signature check before dispatch, param schema validation, freeze (UltimateJsonRpc::Core::Handler)
-- `lib/ultimate_json_rpc/server.rb` — public API: expose, handle/call, middleware, rpc.discover, service metadata, max_batch_size, expose_errors, timeout, concurrent_batches, instrumentation hooks, freeze
+- `lib/ultimate_json_rpc/server.rb` — public API: expose, handle/call, middleware, openrpc_document, expose_discovery (rpc.discover is opt-in), service metadata, max_batch_size, expose_errors, timeout, concurrent_batches, instrumentation hooks, freeze
 - `lib/ultimate_json_rpc/transport/rack.rb` — optional Rack adapter (UltimateJsonRpc::Transport::Rack), NOT auto-required
 - `lib/ultimate_json_rpc/transport/stdio.rb` — optional stdio adapter (UltimateJsonRpc::Transport::Stdio), NOT auto-required
 - `lib/ultimate_json_rpc/transport/tcp.rb` — optional TCP adapter (UltimateJsonRpc::Transport::TCP), NOT auto-required

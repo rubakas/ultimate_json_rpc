@@ -18,14 +18,11 @@ module UltimateJsonRpc
 
       private
 
+      # Read straight from the server, so it works whether or not discovery is
+      # exposed to clients. The round trip gives the document as a client
+      # would see it (string keys throughout).
       def discover
-        @discover ||= begin
-          request = { "jsonrpc" => "2.0", "method" => "rpc.discover", "id" => 1 }
-          result = @json.parse(@server.handle(@json.generate(request)))
-          raise "rpc.discover returned an error: #{result["error"]&.inspect}" unless result.key?("result")
-
-          result["result"]
-        end
+        @discover ||= @json.parse(@json.generate(@server.openrpc_document))
       end
 
       def title_section

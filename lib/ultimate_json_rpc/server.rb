@@ -86,14 +86,25 @@ module UltimateJsonRpc
   private_constant :BatchProcessor
 
   module OpenRPCBuilder
-    private
-
-    def build_openrpc_document
+    # The OpenRPC description of every registered method. Always available to
+    # the application itself; clients get it only after #expose_discovery.
+    def openrpc_document
       doc = { "openrpc" => "1.3.2", "info" => build_info, "methods" => @handler.methods_info }
       doc.delete("info") if doc["info"].empty?
       doc["components"] = { "errors" => @error_catalog } if @error_catalog&.any?
       doc
     end
+
+    # Registers rpc.discover, which returns #openrpc_document to any client
+    # that asks. Until this is called, rpc.discover is Method not found.
+    def expose_discovery
+      @discovery = true
+      self
+    end
+
+    def discovery? = @discovery
+
+    private
 
     def build_info
       { "title" => @name, "version" => @version, "description" => @description }.compact
@@ -168,6 +179,7 @@ module UltimateJsonRpc
       @max_concurrency = max_concurrency
       @json = @json_adapter = json
       @handler = Core::Handler.new
+      @discovery = false
       @middleware = []
       @hooks = HOOK_EVENTS.to_h { |e| [e, []] }
     end
@@ -321,7 +333,8 @@ module UltimateJsonRpc
     def elapsed(start) = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start
 
     def precompile_middleware
-      methods = @handler.methods_list + ["rpc.discover"]
+      methods = @handler.methods_list
+      methods += ["rpc.discover"] if @discovery
       @middleware_index = methods.to_h do |name|
         [name, @middleware.select { |_, matcher| matcher.call(name) }.freeze]
       end.freeze
@@ -362,9 +375,9 @@ module UltimateJsonRpc
     end
 
     def invoke_handler(request)
-      return @handler.call(request.method_name, request.params) unless request.method_name == "rpc.discover"
+      return openrpc_document if @discovery && request.method_name == "rpc.discover"
 
-      build_openrpc_document
+      @handler.call(request.method_name, request.params)
     end
 
     def error_details(err)

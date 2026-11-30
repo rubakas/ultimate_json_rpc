@@ -47,6 +47,7 @@ class TestServerBatch < Minitest::Test
   end
 
   def test_batch_with_discover
+    @server.expose_discovery
     requests = [
       { "jsonrpc" => "2.0", "method" => "rpc.discover", "id" => 1 },
       { "jsonrpc" => "2.0", "method" => "add", "params" => [1, 2], "id" => 2 }

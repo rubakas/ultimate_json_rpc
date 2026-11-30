@@ -14,7 +14,7 @@
 
 **v0.2.0** — `InvalidParams` error class, callable objects in `expose_method`, `empty?`, descriptive error messages, immutable request params, `expose_errors` flag, dangerous method denylist, security hardening.
 
-**v2.0.0** — Nothing implicit: the dangerous-method blocklist and the name-based skipping in `expose` are removed, `only:` is an exact lookup, and adapters add nothing to `request.context` unless told to. README and examples run as tests.
+**v2.0.0** — Nothing implicit: the dangerous-method blocklist and the name-based skipping in `expose` are removed, `only:` is an exact lookup, adapters add nothing to `request.context` unless told to, and `rpc.discover` is answered only after `expose_discovery`. README and examples run as tests.
 
 **v1.1.0** — `handle(json, context:)`, `UltimateJsonRpc.current_request`, signature check before dispatch, MCP handshake fix.
 

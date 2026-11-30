@@ -56,6 +56,7 @@ class TestServerDiscover < Minitest::Test
   def test_rpc_discover_as_notification
     server = UltimateJsonRpc::Server.new
     server.expose(Calculator)
+    server.expose_discovery
 
     assert_nil server.handle(JSON.generate({ "jsonrpc" => "2.0", "method" => "rpc.discover" }))
   end
@@ -87,6 +88,7 @@ class TestServerDiscover < Minitest::Test
   def test_rpc_discover_response_has_no_error_key
     server = UltimateJsonRpc::Server.new
     server.expose(Calculator)
+    server.expose_discovery
     request = { "jsonrpc" => "2.0", "method" => "rpc.discover", "id" => 1 }
     response = JSON.parse(server.handle(JSON.generate(request)))
 
@@ -102,9 +104,70 @@ class TestServerDiscover < Minitest::Test
     discover(server)
   end
 
+  # Over the wire, as a client would ask.
   def discover(server)
+    server.expose_discovery
     request = { "jsonrpc" => "2.0", "method" => "rpc.discover", "id" => 1 }
     JSON.parse(server.handle(JSON.generate(request)))["result"]["methods"]
+  end
+end
+
+# rpc.discover is answered only after the developer registers it.
+class TestDiscoveryIsOptIn < Minitest::Test
+  DISCOVER = '{"jsonrpc":"2.0","method":"rpc.discover","id":1}'
+
+  def setup
+    @server = UltimateJsonRpc::Server.new(name: "API").expose(Calculator)
+  end
+
+  def test_not_answered_by_default
+    error = JSON.parse(@server.handle(DISCOVER))["error"]
+
+    refute_predicate @server, :discovery?
+    assert_equal(-32_601, error["code"])
+    assert_equal "Method not found: rpc.discover", error["data"]
+  end
+
+  def test_notification_is_ignored_when_not_exposed
+    assert_nil @server.handle('{"jsonrpc":"2.0","method":"rpc.discover"}')
+  end
+
+  def test_expose_discovery_registers_it
+    assert_same @server, @server.expose_discovery
+    assert_predicate @server, :discovery?
+
+    result = JSON.parse(@server.handle(DISCOVER))["result"]
+
+    assert_equal JSON.parse(JSON.generate(@server.openrpc_document)), result
+    assert_includes result["methods"].map { |m| m["name"] }, "add"
+  end
+
+  def test_document_is_available_to_the_application_without_exposing_it
+    document = @server.openrpc_document
+
+    refute_predicate @server, :discovery?
+    assert_equal "1.3.2", document["openrpc"]
+    assert_equal "API", document["info"]["title"]
+  end
+
+  def test_cannot_be_exposed_after_freeze
+    @server.freeze
+
+    assert_raises(FrozenError) { @server.expose_discovery }
+    assert_equal(-32_601, JSON.parse(@server.handle(DISCOVER))["error"]["code"])
+  end
+
+  def test_exposed_discovery_survives_freeze
+    @server.expose_discovery.freeze
+
+    assert JSON.parse(@server.handle(DISCOVER)).key?("result")
+  end
+
+  def test_never_listed_among_the_methods
+    @server.expose_discovery
+
+    refute_includes @server.methods_list, "rpc.discover"
+    refute_includes(@server.openrpc_document["methods"].map { |m| m["name"] }, "rpc.discover")
   end
 end
 

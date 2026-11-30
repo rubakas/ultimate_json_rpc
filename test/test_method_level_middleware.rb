@@ -271,6 +271,7 @@ class TestMethodLevelMiddlewareEdgeCases < Minitest::Test
     called = false
     server = UltimateJsonRpc::Server.new
     server.expose(Calculator)
+    server.expose_discovery
 
     server.use(only: ["rpc.discover"]) do |_request, next_call|
       called = true
@@ -286,6 +287,7 @@ class TestMethodLevelMiddlewareEdgeCases < Minitest::Test
     called = false
     server = UltimateJsonRpc::Server.new
     server.expose(Calculator)
+    server.expose_discovery
 
     server.use(except: ["rpc.discover"]) do |_request, next_call|
       called = true

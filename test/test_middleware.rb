@@ -129,6 +129,7 @@ class TestServerMiddlewareEdgeCases < Minitest::Test
   def test_middleware_runs_for_rpc_discover
     server = UltimateJsonRpc::Server.new
     server.expose(Calculator)
+    server.expose_discovery
     called = false
     server.use { |_req, n| (called = true) && n.call }
 

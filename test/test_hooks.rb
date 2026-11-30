@@ -238,6 +238,7 @@ class TestHooksEdgeCases < Minitest::Test
   def test_on_request_fires_for_rpc_discover
     server = UltimateJsonRpc::Server.new
     server.expose(Calculator)
+    server.expose_discovery
     captured = nil
     server.on(:request) { |req| captured = req.method_name }
 

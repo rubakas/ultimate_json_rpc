@@ -9,9 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.0.0] - 2026-11-30
 
-**2.0 removes everything the gem used to decide on your behalf.** It registers exactly the methods you tell it to: no name is refused, no name is skipped, and nothing is put into the request context unless you put it there. Every registered method is callable by anyone who can reach the server. Compare `server.methods_list` before and after upgrading; the README has an upgrade table.
+**2.0 removes everything the gem used to decide on your behalf.** It registers exactly the methods you tell it to: no name is refused, no name is skipped, nothing is put into the request context unless you put it there, and `rpc.discover` is not answered unless you register it. Every registered method is callable by anyone who can reach the server. Compare `server.methods_list` before and after upgrading; the README has an upgrade table.
+
+### Added
+- `Server#expose_discovery` registers `rpc.discover`; `Server#discovery?` tells whether it is registered.
+- `Server#openrpc_document` returns the OpenRPC description to the application itself, whether or not discovery is exposed to clients.
 
 ### Changed
+- **Breaking:** `rpc.discover` is no longer answered by default. In 1.x every server described all of its methods to any client that asked. It is now "Method not found" until you call `server.expose_discovery`. `Extras::Docs` reads the description from the server directly, so it works without exposing discovery and no longer runs middleware.
 - **Breaking:** `Transport::Rack` and `Transport::WebSocket` no longer put the Rack env into `request.context` by default. In 1.1.0 every request got `{ rack_env: env }` without being asked. The context is now empty unless you pass `context:`, a callable that receives the env and returns exactly what should be visible. To get the 1.1.0 behaviour back, pass `context: ->(env) { { rack_env: env } }`.
 - **Breaking:** `only:` raises `ArgumentError` for a name the target has no public method for. Previously the name was ignored, with a warning only when nothing at all was exposed.
 - **Breaking:** the dangerous-method blocklist is removed. `expose` used to refuse any method, namespace or `expose_method` name containing one of 41 words (`open`, `load`, `send`, `system`, `public`, ...). A client can only call a registered name, so the list never protected against clients; it only overruled the developer's own `expose` call. `expose` now registers what the call says: `expose(Kernel)` and `only: [:send]` do exactly that.

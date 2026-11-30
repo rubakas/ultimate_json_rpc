@@ -106,6 +106,9 @@ module UltimateJsonRpc
     def use: (?only: Array[String | Symbol] | String | Symbol | nil, ?except: Array[String | Symbol] | String | Symbol | nil) { (Core::Request, Proc) -> untyped } -> self
     def on: (Symbol) { (*untyped) -> void } -> self
     def register_error: (code: Integer, message: String, ?description: String?) -> self
+    def expose_discovery: () -> self
+    def discovery?: () -> bool
+    def openrpc_document: () -> Hash[String, untyped]
     def authorize: (*String, ?code: Integer, ?message: String) { (Core::Request) -> boolish } -> self
     def to_proc: () -> Proc
     def inspect: () -> String
