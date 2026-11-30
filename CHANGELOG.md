@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Params are now checked against the method's signature before the call, instead of rescuing `ArgumentError` and matching its message. A wrong argument count, missing keyword or unknown keyword still returns `-32602 Invalid params`, and the method no longer runs at all in those cases.
+- A method declared with a catch-all signature (`*args`, `**opts`, e.g. a `Forwardable` delegator) accepts any params, so an arity error raised further down is now `-32603 Internal error` rather than `-32602`.
+
 ### Fixed
+- An `ArgumentError` raised inside a method body whose message starts with "wrong number of arguments" or "missing keyword" (typically a bug in a nested call) was reported to the client as `-32602 Invalid params`. It is now `-32603 Internal error`.
+- A callable object that only implements `#call` can now be invoked with named params; previously this failed with an internal error.
 - MCP adapter: `initialize`, `notifications/initialized`, `tools/list` and `tools/call` now accept the params real clients send (`protocolVersion`, `capabilities`, `clientInfo`, `cursor`, `_meta`). Previously any `initialize` request carrying params was rejected with `-32602 Invalid params`, so the handshake failed with every real MCP client.
 
 ## [1.0.0] - 2026-03-20

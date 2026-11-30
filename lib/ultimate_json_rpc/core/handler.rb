@@ -94,10 +94,90 @@ module UltimateJsonRpc
     end
     private_constant :ParamValidator
 
+    # Checks params against the callable's signature before it is called. Doing
+    # this up front, instead of rescuing ArgumentError around the call, means an
+    # ArgumentError raised inside the method body is never reported to the
+    # client as Invalid params.
+    module SignatureValidator
+      # What a callable accepts, worked out once when it is registered.
+      # +max_args+ is nil when there is no upper limit on positional arguments.
+      Signature = Data.define(:min_args, :max_args, :keywords, :required_keywords, :keyrest)
+      NO_PARAMS = {}.freeze
+      private_constant :Signature, :NO_PARAMS
+
+      private
+
+      def build_signature(callable)
+        names = signature_source(callable).parameters.group_by(&:first)
+                                          .transform_values { |list| list.map { |_, name| name.to_s } }
+        min_args, max_args = positional_range(callable, names)
+        Signature.new(
+          min_args:, max_args:, keyrest: names.key?(:keyrest),
+          keywords: names.values_at(:key, :keyreq).compact.flatten.freeze,
+          required_keywords: names.fetch(:keyreq, []).freeze
+        )
+      end
+
+      # A block (non-lambda Proc) ignores extra positional arguments and fills
+      # missing ones with nil, so any number of them is acceptable.
+      def positional_range(callable, names)
+        return [0, nil] if callable.is_a?(Proc) && !callable.lambda?
+
+        required = names.fetch(:req, []).size
+        [required, names.key?(:rest) ? nil : required + names.fetch(:opt, []).size]
+      end
+
+      # A callable object that is neither a Proc nor a Method describes its
+      # signature through its #call method.
+      def signature_source(callable) = callable.respond_to?(:parameters) ? callable : callable.method(:call)
+
+      def validate_signature!(signature, params)
+        case params
+        when Hash then check_keywords!(signature, params)
+        when Array, nil then check_keywords!(signature, NO_PARAMS)
+        else return
+        end
+        check_arity!(signature, params.is_a?(Array) ? params.size : 0)
+      end
+
+      def check_keywords!(signature, params)
+        reject_unknown_keywords!(signature, params) unless signature.keyrest
+        return if signature.required_keywords.empty?
+
+        missing = signature.required_keywords.reject { |name| params.key?(name) || params.key?(name.to_sym) }
+        return if missing.empty?
+
+        raise InvalidParams, "missing keyword#{"s" if missing.size > 1}: #{missing.map { |k| ":#{k}" }.join(", ")}"
+      end
+
+      def reject_unknown_keywords!(signature, params)
+        unknown = params.each_key.find { |key| !signature.keywords.include?(key.to_s) }
+        raise InvalidParams, "unknown keyword: #{unknown}" if unknown
+      end
+
+      def check_arity!(signature, given)
+        min = signature.min_args
+        max = signature.max_args
+        return if given >= min && (max.nil? || given <= max)
+
+        expected = if max.nil? then "#{min}+"
+                   elsif max == min then min.to_s
+                   else "#{min}..#{max}"
+                   end
+        raise InvalidParams, "wrong number of arguments (given #{given}, expected #{expected})"
+      end
+
+      # A natively implemented callable (Math.method(:sqrt), :upcase.to_proc)
+      # may report its signature as "anything goes" and do its own arity check.
+      def native?(callable) = callable.respond_to?(:source_location) && callable.source_location.nil?
+    end
+    private_constant :SignatureValidator
+
     class Handler
       include ParamValidator
+      include SignatureValidator
 
-      Entry = Struct.new(:callable, :description, :returns, :deprecated, :params_schema)
+      Entry = Struct.new(:callable, :signature, :description, :returns, :deprecated, :params_schema)
       private_constant :Entry
 
       def initialize
@@ -122,6 +202,7 @@ module UltimateJsonRpc
         validate_method_name!(name)
         @entries[name] = Entry.new(
           callable: callable,
+          signature: build_signature(callable),
           description: description&.to_s,
           returns: returns,
           deprecated: normalize_deprecated(deprecated),
@@ -133,6 +214,7 @@ module UltimateJsonRpc
         entry = @entries[method_name]
         raise MethodNotFound, method_name unless entry
 
+        validate_signature!(entry.signature, params)
         validate_params!(entry.callable, params, entry.params_schema)
         invoke_callable(entry.callable, params)
       end
@@ -191,8 +273,10 @@ module UltimateJsonRpc
       def register_exposed(prefix:, method_name:, target:, descriptions:, returns:, deprecated:, params_schema:)
         full_name = "#{prefix}#{method_name}"
         validate_method_name!(full_name)
+        callable = target.method(method_name.to_sym)
         @entries[full_name] = Entry.new(
-          callable: target.method(method_name.to_sym),
+          callable: callable,
+          signature: build_signature(callable),
           description: extract_metadata(descriptions, method_name)&.to_s,
           returns: extract_metadata(returns, method_name),
           deprecated: normalize_deprecated(extract_metadata(deprecated, method_name)),
@@ -266,42 +350,22 @@ module UltimateJsonRpc
         end
       end
 
-      DISPATCH_ARG_ERROR = /\Awrong number of arguments\b|\Amissing keywords?: /
-      private_constant :DISPATCH_ARG_ERROR
+      NATIVE_ARITY_ERROR = /\Awrong number of arguments\b/
+      private_constant :NATIVE_ARITY_ERROR
 
+      # Only called after validate_signature!, so every Hash key is a keyword
+      # the callable accepts.
       def invoke_callable(callable, params)
         case params
         when Array then callable.call(*params)
-        when Hash  then callable.call(**safe_symbolize_keys(callable, params))
+        when Hash  then callable.call(**params.transform_keys(&:to_sym))
         when nil   then callable.call
         else raise InvalidParams, "params must be an Array, Hash, or nil"
         end
       rescue ArgumentError => e
-        raise InvalidParams, e.message if e.message.match?(DISPATCH_ARG_ERROR)
+        raise InvalidParams, e.message if native?(callable) && e.message.match?(NATIVE_ARITY_ERROR)
 
         raise
-      end
-
-      def safe_symbolize_keys(callable, params)
-        return params.transform_keys(&:to_sym) if accepts_keyrest?(callable)
-
-        known = known_keyword_params(callable)
-        params.each_with_object({}) do |(k, v), h|
-          key = k.to_s
-          raise InvalidParams, "unknown keyword: #{key}" unless known.key?(key)
-
-          h[known[key]] = v
-        end
-      end
-
-      def known_keyword_params(callable)
-        callable.parameters.each_with_object({}) do |(type, name), map|
-          map[name.to_s] = name if name && %i[key keyreq].include?(type)
-        end
-      end
-
-      def accepts_keyrest?(callable)
-        callable.parameters.any? { |type, _| type == :keyrest }
       end
     end
   end

@@ -38,7 +38,7 @@ bin/console            # Interactive console with gem loaded
 - `lib/ultimate_json_rpc/core/errors.rb` — error codes, ERROR_MESSAGES, all error classes (UltimateJsonRpc::Core::InvalidRequest, InvalidParams, MethodNotFound, ApplicationError, ServerError)
 - `lib/ultimate_json_rpc/core/request.rb` — JSON-RPC request parsing, validation, deep-frozen immutable attributes, mutable context (UltimateJsonRpc::Core::Request)
 - `lib/ultimate_json_rpc/core/response.rb` — JSON-RPC response building (UltimateJsonRpc::Core::Response)
-- `lib/ultimate_json_rpc/core/handler.rb` — method registry, dispatch, introspection, callable support, dangerous method denylist, param validation, freeze (UltimateJsonRpc::Core::Handler)
+- `lib/ultimate_json_rpc/core/handler.rb` — method registry, dispatch, introspection, callable support, dangerous method denylist, signature check before dispatch, param schema validation, freeze (UltimateJsonRpc::Core::Handler)
 - `lib/ultimate_json_rpc/server.rb` — public API: expose, handle/call, middleware, rpc.discover, service metadata, max_batch_size, expose_errors, timeout, concurrent_batches, instrumentation hooks, freeze
 - `lib/ultimate_json_rpc/transport/rack.rb` — optional Rack adapter (UltimateJsonRpc::Transport::Rack), NOT auto-required
 - `lib/ultimate_json_rpc/transport/stdio.rb` — optional stdio adapter (UltimateJsonRpc::Transport::Stdio), NOT auto-required
@@ -76,6 +76,7 @@ bin/console            # Interactive console with gem loaded
 - `test/test_timeout.rb` — request timeout: slow handlers, error codes, notifications, hook integration
 - `test/test_deprecation.rb` — method deprecation markers: boolean, string, expose hash, namespace, freeze
 - `test/test_expose.rb` — expose_method, method filtering, callable objects
+- `test/test_signature_validation.rb` — signature check before dispatch: arity, keywords, lambdas vs blocks, callable objects, native methods, ArgumentError raised inside a method
 - `test/test_param_validation.rb` — parameter validation: type checking, enum, positional/keyword, expose, discover, edge cases
 - `test/test_spec_conformance.rb` — JSON-RPC 2.0 spec conformance + integration tests
 - `test/transport/test_rack.rb` — Rack adapter: HTTP methods, status codes, content types, edge cases

@@ -272,7 +272,9 @@ raise UltimateJsonRpc::ApplicationError.new(code: 42, message: "Custom error", d
 raise UltimateJsonRpc::ServerError.new(code: -32_001, message: "Server shutting down")
 ```
 
-Ruby's `ArgumentError` automatically maps to JSON-RPC Invalid params (`-32602`). All other exceptions become Internal error (`-32603`).
+Params are checked against the method's signature before it is called: a wrong number of positional arguments, a missing required keyword, or an unknown keyword returns Invalid params (`-32602`) without running the method. Every exception raised inside the method, including `ArgumentError`, becomes Internal error (`-32603`).
+
+A block passed to `expose_method` keeps Ruby's block semantics: extra positional arguments are ignored and missing ones are `nil`. Pass a lambda (`->(a, b) { ... }`) when you want the argument count enforced.
 
 ### Error visibility
 
@@ -288,7 +290,7 @@ server = UltimateJsonRpc::Server.new(expose_errors: true)
 
 `ApplicationError`, `ServerError`, and `MethodNotFound` always expose their details regardless of this setting, since those are intentionally raised by your code.
 
-Protocol-level errors (`InvalidRequest`, `InvalidParams`, `ArgumentError`, and unhandled exceptions) are gated by `expose_errors`. `InvalidParams` is a JSON-RPC schema check (type mismatch, enum violation) — for application-level business validation, raise `ApplicationError` instead.
+Protocol-level errors (`InvalidRequest`, `InvalidParams`, and unhandled exceptions) are gated by `expose_errors`. `InvalidParams` is a protocol-level check (signature mismatch, schema type mismatch, enum violation) — for application-level business validation, raise `ApplicationError` instead.
 
 ### Freezing
 
