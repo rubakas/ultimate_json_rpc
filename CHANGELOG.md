@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-11-30
+
 ### Fixed
 - A request containing bytes that are not valid UTF-8 now gets `-32700 Parse error`. It used to be parsed anyway and then answered with `-32603 Internal error`, because the response could not be generated.
 

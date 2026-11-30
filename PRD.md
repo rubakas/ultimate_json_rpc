@@ -3,7 +3,7 @@
 > Product Requirements Document for UltimateJsonRpc, a network-agnostic Ruby gem
 > that exposes Ruby objects through JSON-RPC 2.0.
 >
-> Current version: 2.0.0 | Ruby >= 3.2 | 26 items — 25 done, 1 pending
+> Current version: 2.0.1 | Ruby >= 3.2 | 26 items — 25 done, 1 pending
 > (3 P0 ✓, 8 P1 — 7 done, 10 P2 ✓, 5 P3 ✓)
 
 ---
